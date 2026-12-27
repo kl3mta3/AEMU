@@ -12,14 +12,13 @@
       {
         "label": "main",
         "title": "AEMU",
-        "width": 1040,
-        "height": 700,
-        "minWidth": 760,
-        "minHeight": 520,
-        "center": true,
+        "width": 1280,
+        "height": 820,
         "minWidth": 960,
         "minHeight": 600,
-        "dragDropEnabled": false
+        "center": true,
+        "dragDropEnabled": false,
+        "visible": false
       }
     ],
     "security": {

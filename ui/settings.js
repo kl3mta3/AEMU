@@ -1,0 +1,633 @@
+(() => {
+  const TABS = [
+    ['general', 'General'],
+    ['notifications', 'Notifications'],
+    ['runners', 'Runners'],
+    ['devices', 'Authorised devices']
+  ];
+
+  const TRIGGERS = [
+    ['fault', 'Faults'],
+    ['workflow_error', 'Workflow errors'],
+    ['repo_error', 'Repository errors'],
+    ['build_success', 'Build success'],
+    ['run_success', 'Run success'],
+    ['repo_success', 'Repository success'],
+    ['log_on', 'Log on'],
+    ['tasks', 'Use in Scheduled Tasks', 'Lets a Notify event in a Scheduled Task send to this one.']
+  ];
+
+  const FPS = ['1', '2', '5', '8', '10', '12', '15', '18', '20'];
+  const QUALITY = [['360', '360p'], ['480', '480p'], ['720', '720p'], ['1080', '1080p']];
+  const MISSED = [
+    ['skip', 'Skip it'],
+    ['run', 'Run it when AEMU next starts'],
+    ['notify', 'Skip it and notify me']
+  ];
+  const BUILT_IN_EDITORS = ['default', 'npp', 'code'];
+
+  const SECRET_TEXT = {
+    keychain: 'Passwords and webhook addresses are kept in this computer\'s secure store (Windows Credential Manager, macOS Keychain or the Linux keyring).',
+    file: 'This computer has no secure store available, so passwords and webhook addresses are kept in an encrypted file in your AEMU folder. Anyone who can sign in as you on this computer could still read it.',
+    memory: 'This is a test copy of AEMU. Nothing is kept after it closes.'
+  };
+
+  const KINDS = [
+    { type: 'email', label: 'Email', hint: 'Team inbox', fields: [
+      { key: 'host', label: 'Mail server', kind: 'text', placeholder: 'smtp.example.com' },
+      { key: 'port', label: 'Port', kind: 'number', value: 587 },
+      { key: 'security', label: 'Security', kind: 'select', value: 'starttls', options: [['starttls', 'STARTTLS'], ['tls', 'TLS'], ['none', 'None']] },
+      { key: 'user', label: 'User name', kind: 'text' },
+      { key: 'secret', label: 'Password', kind: 'secret', raw: true },
+      { key: 'from', label: 'From address', kind: 'text', placeholder: 'aemu@example.com' },
+      { key: 'to', label: 'Send to', kind: 'text', hint: 'one or more addresses, separated by commas', wide: true }
+    ] },
+    { type: 'slack', label: 'Slack', hint: 'Build channel', fields: [
+      { key: 'secret', label: 'Webhook address', kind: 'secret', wide: true }
+    ] },
+    { type: 'discord', label: 'Discord', hint: 'Build channel', fields: [
+      { key: 'secret', label: 'Webhook address', kind: 'secret', wide: true }
+    ] },
+    { type: 'teams', label: 'Microsoft Teams', hint: 'Build channel', fields: [
+      { key: 'secret', label: 'Webhook address', kind: 'secret', wide: true }
+    ] },
+    { type: 'telegram', label: 'Telegram', hint: 'My phone', fields: [
+      { key: 'secret', label: 'Bot token', kind: 'secret' },
+      { key: 'chat', label: 'Chat ID', kind: 'text' }
+    ] },
+    { type: 'ntfy', label: 'ntfy', hint: 'My phone', fields: [
+      { key: 'server', label: 'Server', kind: 'text', placeholder: 'https://ntfy.sh' },
+      { key: 'topic', label: 'Topic', kind: 'text' },
+      { key: 'secret', label: 'Access token, optional', kind: 'secret', optional: true, wide: true }
+    ] },
+    { type: 'pushover', label: 'Pushover', hint: 'My phone', fields: [
+      { key: 'secret', label: 'Application token', kind: 'secret' },
+      { key: 'user', label: 'User key', kind: 'text' }
+    ] },
+    { type: 'webhook', label: 'Webhook', hint: 'Build server', fields: [
+      { key: 'secret', label: 'Address', kind: 'secret', wide: true },
+      { key: 'method', label: 'Method', kind: 'select', value: 'POST', options: [['POST', 'POST'], ['PUT', 'PUT'], ['GET', 'GET']] },
+      { key: 'extra', label: 'Authorization header, optional', kind: 'extra', optional: true }
+    ] },
+    { type: 'desktop', label: 'Desktop notice', hint: 'This computer', fields: [], note: 'Shows a notice on this computer.' }
+  ];
+
+  const page = { tab: 'general', built: false, seq: 0, settings: null, nodes: [], inert: [] };
+  const el = {};
+
+  const options = list => list.map(([value, label]) => h('option', { value }, label));
+  const card = (title, ...children) => h('section', { class: 'card' }, h('h2', null, title), children);
+  const isOpen = () => !$('settings').hidden;
+  const announce = () => window.dispatchEvent(new CustomEvent('aemu-notify-changed'));
+  const when = ms => ms ? new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'never';
+
+  const build = () => {
+    if (page.built) return;
+    page.built = true;
+    const box = $('settings');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', 'Settings');
+    el.tabs = {};
+    el.panel = h('div', { class: 'settings-body', role: 'tabpanel', id: 'settings-panel', tabindex: '-1' });
+    const tabs = h('div', { class: 'settings-tabs', role: 'tablist', 'aria-label': 'Settings sections' }, TABS.map(([name, label]) => {
+      const button = h('button', { type: 'button', role: 'tab', id: `settings-tab-${name}`, 'aria-controls': 'settings-panel', onclick: () => show(name) }, label);
+      el.tabs[name] = button;
+      return button;
+    }));
+    tabs.addEventListener('keydown', event => {
+      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const index = TABS.findIndex(([name]) => name === page.tab);
+      const next = TABS[(index + step + TABS.length) % TABS.length][0];
+      show(next);
+      el.tabs[next].focus();
+    });
+    fill(box,
+      h('div', { class: 'settings-bar' },
+        h('h1', null, 'Settings'),
+        tabs,
+        h('button', { type: 'button', class: 'settings-close', onclick: () => closeSettings() }, 'Close')
+      ),
+      el.panel
+    );
+  };
+
+  const show = name => {
+    page.tab = TABS.some(([id]) => id === name) ? name : 'general';
+    page.seq += 1;
+    for (const [id] of TABS) {
+      const on = id === page.tab;
+      el.tabs[id].classList.toggle('on', on);
+      el.tabs[id].setAttribute('aria-selected', String(on));
+      el.tabs[id].setAttribute('tabindex', on ? '0' : '-1');
+    }
+    el.panel.setAttribute('aria-labelledby', `settings-tab-${page.tab}`);
+    if (page.tab === 'general') load(() => api('settingsGet'), renderGeneral);
+    else if (page.tab === 'devices') load(() => api('deviceList'), renderDevices);
+    else if (page.tab === 'runners') renderRunners(el.panel);
+    else if (page.nodes.some(node => node.dirty)) renderNotifications();
+    else load(() => api('notifyList'), list => {
+      page.nodes = (Array.isArray(list) ? list : []).map(dest => makeNode(dest, false));
+      renderNotifications();
+    });
+  };
+
+  const load = async (work, render) => {
+    const seq = page.seq;
+    fill(el.panel, h('p', { class: 'muted settings-wait', role: 'status' }, 'Loading...'));
+    try {
+      const data = await work();
+      if (seq !== page.seq) return;
+      render(data);
+    } catch (error) {
+      if (seq !== page.seq) return;
+      fill(el.panel, h('section', { class: 'card' },
+        h('p', { class: 'error', role: 'alert' }, error.message || 'Something went wrong.'),
+        h('button', { type: 'button', onclick: () => show(page.tab) }, 'Try again')
+      ));
+    }
+  };
+
+  const mirror = (name, value) => {
+    try {
+      localStorage.setItem(`aemu-${name}`, value);
+    } catch (error) {
+      toast(error.message, true);
+    }
+    const target = $(name);
+    if (!target) return;
+    target.value = value;
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  const renderGeneral = first => {
+    let s = first || {};
+    page.settings = s;
+
+    const missed = h('select', null, options(MISSED));
+    const autostart = h('input', { type: 'checkbox' });
+    const startMinimized = h('input', { type: 'checkbox' });
+    const editor = h('select');
+    const editorPath = h('span', { class: 'muted settings-path' });
+    const editorChange = h('button', { type: 'button' }, 'Change');
+    const editorRow = h('div', { class: 'row settings-current' }, editorPath, editorChange);
+    const folder = h('span', { class: 'settings-path' });
+    const folderChange = h('button', { type: 'button' }, 'Change folder');
+    const folderDefault = h('button', { type: 'button' }, 'Use the default folder');
+    const keepDays = h('input', { type: 'number', min: '0', max: '3650', step: '1', inputmode: 'numeric' });
+    const fps = h('select', null, options(FPS.map(value => [value, value])));
+    const quality = h('select', null, options(QUALITY));
+    const secrets = h('p');
+
+    const custom = () => !BUILT_IN_EDITORS.includes(s.editor || 'default');
+
+    const paint = () => {
+      missed.value = s.missed || 'skip';
+      autostart.checked = !!s.autostart;
+      startMinimized.checked = !!s.startMinimized;
+      startMinimized.disabled = !s.autostart;
+      startMinimized.parentNode.classList.toggle('off', !s.autostart);
+      fill(editor, options([
+        ['default', 'The default app for the file'],
+        (s.notepadPlus || s.editor === 'npp') && ['npp', 'Notepad++'],
+        ['code', 'Visual Studio Code'],
+        ['custom', 'Another program...']
+      ].filter(Boolean)));
+      editor.value = custom() ? 'custom' : s.editor || 'default';
+      editorRow.hidden = !custom();
+      editorPath.textContent = custom() ? s.editor : '';
+      folder.textContent = s.downloadsNow || '';
+      folderDefault.disabled = !s.downloadsDir;
+      keepDays.value = String(Number.isFinite(Number(s.keepDays)) ? Number(s.keepDays) : 0);
+      fps.value = String(s.fps || '10');
+      quality.value = String(s.quality || '720');
+      const mode = SECRET_TEXT[s.secrets] ? s.secrets : 'keychain';
+      secrets.textContent = SECRET_TEXT[mode];
+      secrets.className = mode === 'file' ? 'note' : '';
+    };
+
+    const set = async patch => {
+      s = await api('settingsSet', patch);
+      page.settings = s;
+    };
+
+    const run = async (control, work) => {
+      const focused = document.activeElement === control;
+      control.disabled = true;
+      try {
+        await work();
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        control.disabled = false;
+        paint();
+        if (focused && isOpen() && control.isConnected && !control.disabled) control.focus();
+      }
+    };
+
+    const pickEditor = control => run(control, async () => {
+      const picked = await api('settingsPickEditor');
+      if (!picked || picked.cancelled || !picked.path) return;
+      await set({ editor: picked.path });
+    });
+
+    missed.addEventListener('change', () => run(missed, () => set({ missed: missed.value })));
+    autostart.addEventListener('change', () => run(autostart, () => set({ autostart: autostart.checked })));
+    startMinimized.addEventListener('change', () => run(startMinimized, () => set({ startMinimized: startMinimized.checked })));
+    editor.addEventListener('change', () => {
+      if (editor.value === 'custom') pickEditor(editor);
+      else run(editor, () => set({ editor: editor.value }));
+    });
+    editorChange.addEventListener('click', () => pickEditor(editorChange));
+    folderChange.addEventListener('click', () => run(folderChange, async () => {
+      const picked = await api('settingsPickFolder');
+      if (!picked || picked.cancelled || !picked.path) return;
+      await set({ downloadsDir: picked.path });
+    }));
+    folderDefault.addEventListener('click', () => run(folderDefault, () => set({ downloadsDir: '' })));
+    keepDays.addEventListener('change', () => {
+      const text = keepDays.value.trim();
+      const days = Number(text);
+      if (!/^\d+$/.test(text) || days > 3650) {
+        toast('Enter a whole number of days from 0 to 3650.', true);
+        paint();
+        return;
+      }
+      if (days === Number(s.keepDays)) return;
+      run(keepDays, () => set({ keepDays: days }));
+    });
+    fps.addEventListener('change', () => run(fps, async () => {
+      await set({ fps: fps.value });
+      mirror('fps', String(s.fps));
+    }));
+    quality.addEventListener('change', () => run(quality, async () => {
+      await set({ quality: quality.value });
+      mirror('quality', String(s.quality));
+    }));
+
+    fill(el.panel,
+      card('Scheduled Tasks',
+        h('label', null, 'When a task was missed because this PC was off or AEMU was closed', missed)
+      ),
+      card('Starting up',
+        h('label', { class: 'check' }, autostart, 'Start AEMU when I sign in to this computer'),
+        h('label', { class: 'check' }, startMinimized, 'Start minimised to the tray when the computer starts it')
+      ),
+      card('Editor',
+        h('label', null, 'Open files with', editor),
+        editorRow
+      ),
+      card('Downloads',
+        h('p', { class: 'settings-current' }, h('span', { class: 'muted' }, 'Builds and pictures are saved in '), folder),
+        h('div', { class: 'row settings-actions' }, folderChange, folderDefault),
+        h('label', null, 'Delete downloaded builds and pictures after this many days (0 keeps them)', keepDays)
+      ),
+      card('Live view defaults',
+        h('div', { class: 'pair' },
+          h('label', null, 'Frames per second', fps),
+          h('label', null, 'Quality', quality)
+        )
+      ),
+      card('Where secrets are kept', secrets)
+    );
+    paint();
+  };
+
+  const makeNode = (dest, fresh) => {
+    const kind = KINDS.find(item => item.type === dest.type) || { type: dest.type, label: dest.type || 'Notification', hint: '', fields: [] };
+    const node = { id: dest.id || null, dirty: !!fresh, open: !!fresh };
+    let saved = dest;
+    const remove = { secret: false, extra: false };
+    const controls = {};
+    const removers = {};
+    const boxes = {};
+
+    const toggle = h('button', { type: 'button', class: 'settings-toggle' });
+    const name = h('input', { type: 'text', placeholder: kind.hint, maxlength: '80', autocomplete: 'off' });
+    const nameLabel = h('label', { class: 'settings-name' }, h('span', null, 'Name'), name);
+    const title = h('span', { class: 'settings-title' });
+    const summary = h('span', { class: 'muted settings-summary' });
+    const brief = h('div', { class: 'settings-brief' }, title, summary);
+    const unsaved = h('span', { class: 'settings-unsaved' }, 'Not saved');
+    const enabled = h('input', { type: 'checkbox' });
+    const saveButton = h('button', { type: 'button', class: 'primary' }, 'Save');
+    const testButton = h('button', { type: 'button' }, 'Test');
+    const deleteButton = h('button', { type: 'button' }, 'Delete');
+
+    const triggers = h('fieldset', { class: 'settings-triggers' },
+      h('legend', null, 'Send when'),
+      h('div', { class: 'settings-ticks' }, TRIGGERS.map(([key, label, tip]) => {
+        boxes[key] = h('input', { type: 'checkbox' });
+        return h('label', { class: 'check', title: tip }, boxes[key], label);
+      }))
+    );
+
+    const fields = kind.fields.map(field => {
+      const wide = field.wide ? ' wide' : '';
+      const text = [field.label, field.hint && h('span', { class: 'settings-hint' }, ` (${field.hint})`)];
+      if (field.kind === 'select') {
+        controls[field.key] = h('select', null, options(field.options));
+        return h('label', { class: `settings-field${wide}` }, text, controls[field.key]);
+      }
+      if (field.kind === 'number') {
+        controls[field.key] = h('input', { type: 'number', min: '1', max: '65535', step: '1', inputmode: 'numeric' });
+        return h('label', { class: `settings-field${wide}` }, text, controls[field.key]);
+      }
+      if (field.kind === 'secret' || field.kind === 'extra') {
+        controls[field.key] = h('input', { type: 'password', autocomplete: 'new-password', spellcheck: 'false' });
+        controls[field.key].addEventListener('input', () => {
+          if (controls[field.key].value) remove[field.key] = false;
+        });
+        if (!field.optional) return h('label', { class: `settings-field${wide}` }, text, controls[field.key]);
+        removers[field.key] = h('button', { type: 'button', class: 'quiet', onclick: () => {
+          remove[field.key] = true;
+          controls[field.key].value = '';
+          node.dirty = true;
+          mark();
+          controls[field.key].focus();
+        } }, 'Remove the saved one');
+        return h('div', { class: `settings-field${wide}` }, h('label', null, text, controls[field.key]), removers[field.key]);
+      }
+      controls[field.key] = h('input', { type: 'text', placeholder: field.placeholder, autocomplete: 'off', spellcheck: 'false' });
+      return h('label', { class: `settings-field${wide}` }, text, controls[field.key]);
+    });
+
+    const body = h('div', { class: 'settings-node-body' },
+      triggers,
+      fields.length ? h('div', { class: 'settings-fields' }, fields) : null,
+      kind.note ? h('p', { class: 'muted' }, kind.note) : null
+    );
+
+    node.el = h('section', { class: 'card settings-node' },
+      h('div', { class: 'settings-node-head' },
+        toggle,
+        h('strong', { class: 'settings-kind' }, kind.label),
+        nameLabel,
+        brief,
+        unsaved,
+        h('label', { class: 'check' }, enabled, 'On'),
+        h('div', { class: 'row settings-node-buttons' }, saveButton, testButton, deleteButton)
+      ),
+      body
+    );
+
+    const mark = () => {
+      const ticked = TRIGGERS.filter(([key]) => boxes[key].checked).map(([, label]) => label);
+      title.textContent = name.value.trim() || 'No name';
+      summary.textContent = ticked.length ? ticked.join(', ') : 'Nothing ticked';
+      brief.hidden = node.open;
+      nameLabel.hidden = !node.open;
+      body.hidden = !node.open;
+      toggle.textContent = node.open ? '\u25BE' : '\u25B8';
+      toggle.setAttribute('aria-expanded', String(node.open));
+      toggle.setAttribute('aria-label', `${node.open ? 'Hide' : 'Show'} the details of this ${kind.label} notification`);
+      toggle.title = node.open ? 'Hide details' : 'Show details';
+      unsaved.hidden = !node.dirty;
+      node.el.classList.toggle('off', !enabled.checked);
+      for (const field of kind.fields) {
+        if (field.kind !== 'secret' && field.kind !== 'extra') continue;
+        const has = field.kind === 'secret' ? !!saved.hasSecret : !!saved.hasExtra;
+        controls[field.key].placeholder = remove[field.key] ? 'Will be removed when you save.' : has ? 'Saved. Type to replace.' : field.placeholder || '';
+        if (removers[field.key]) removers[field.key].hidden = !has || remove[field.key];
+      }
+    };
+
+    const put = from => {
+      saved = from || {};
+      node.id = saved.id || null;
+      name.value = saved.name || '';
+      enabled.checked = saved.enabled !== false;
+      for (const [key] of TRIGGERS) boxes[key].checked = !!(saved.triggers && saved.triggers[key]);
+      for (const field of kind.fields) {
+        if (field.kind === 'secret' || field.kind === 'extra') {
+          controls[field.key].value = '';
+          remove[field.key] = false;
+        } else {
+          const value = saved[field.key];
+          controls[field.key].value = value === undefined || value === null || value === '' ? (field.value === undefined ? '' : String(field.value)) : String(value);
+        }
+      }
+    };
+
+    const collect = () => {
+      const out = { ...saved, type: kind.type, name: name.value.trim(), enabled: enabled.checked, triggers: {} };
+      delete out.hasSecret;
+      delete out.hasExtra;
+      if (node.id) out.id = node.id;
+      else delete out.id;
+      for (const [key] of TRIGGERS) out.triggers[key] = boxes[key].checked;
+      const request = { dest: out };
+      for (const field of kind.fields) {
+        const control = controls[field.key];
+        if (field.kind === 'secret' || field.kind === 'extra') {
+          const typed = field.raw ? control.value : control.value.trim();
+          if (typed) request[field.key] = typed;
+          else if (remove[field.key]) request[field.key] = false;
+        } else if (field.kind === 'number') {
+          const port = Number(control.value);
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`${field.label} must be a whole number from 1 to 65535.`);
+          out[field.key] = port;
+        } else {
+          out[field.key] = control.value.trim();
+        }
+      }
+      return request;
+    };
+
+    const busy = flag => {
+      node.el.querySelectorAll('input, select, button').forEach(control => {
+        control.disabled = flag;
+      });
+    };
+
+    const act = (button, work) => guard(button, async () => {
+      busy(true);
+      try {
+        await work();
+      } finally {
+        busy(false);
+        mark();
+      }
+    });
+
+    const save = async () => {
+      const result = await api('notifySave', collect());
+      put(result && typeof result === 'object' ? result : saved);
+      node.dirty = false;
+      announce();
+    };
+
+    toggle.addEventListener('click', () => {
+      node.open = !node.open;
+      mark();
+    });
+    const touch = () => {
+      node.dirty = true;
+      mark();
+    };
+    node.el.addEventListener('input', touch);
+    node.el.addEventListener('change', touch);
+    saveButton.addEventListener('click', () => act(saveButton, async () => {
+      await save();
+      toast('Saved.');
+    }));
+    testButton.addEventListener('click', () => act(testButton, async () => {
+      if (node.dirty || !node.id) await save();
+      await api('notifyTest', { id: node.id });
+      toast('Test sent.');
+    }));
+    deleteButton.addEventListener('click', () => guard(deleteButton, async () => {
+      const label = name.value.trim() || kind.label;
+      if (!(await ask(`Delete the notification "${label}"? This cannot be undone.`, 'Delete'))) return;
+      busy(true);
+      try {
+        if (node.id) {
+          await api('notifyDelete', { id: node.id });
+          announce();
+        }
+        page.nodes = page.nodes.filter(item => item !== node);
+        paintNodes();
+        if (el.add && el.add.isConnected) el.add.focus();
+      } finally {
+        busy(false);
+        mark();
+      }
+    }));
+
+    node.focus = () => name.focus();
+    put(dest);
+    mark();
+    return node;
+  };
+
+  const paintNodes = () => {
+    if (!el.list) return;
+    fill(el.list, page.nodes.map(node => node.el));
+    el.empty.hidden = page.nodes.length > 0;
+  };
+
+  const addMenu = event => {
+    event.stopPropagation();
+    const box = el.add.getBoundingClientRect();
+    popMenu(
+      { preventDefault: () => {}, stopPropagation: () => {}, clientX: box.left, clientY: box.bottom + 4 },
+      KINDS.map(kind => [kind.label, () => addNode(kind.type)])
+    );
+    const first = $('menu').querySelector('button:not(:disabled)');
+    if (first) first.focus();
+  };
+
+  const addNode = type => {
+    if (!isOpen() || page.tab !== 'notifications') return;
+    const node = makeNode({ type, name: '', enabled: true, triggers: {} }, true);
+    page.nodes.push(node);
+    paintNodes();
+    node.el.scrollIntoView({ block: 'nearest' });
+    node.focus();
+  };
+
+  const renderNotifications = () => {
+    el.list = h('div', { class: 'settings-nodes' });
+    el.empty = h('p', { class: 'muted' }, 'No notifications yet. Click + to add one.');
+    el.add = h('button', { type: 'button', class: 'primary settings-add', title: 'Add a notification', 'aria-label': 'Add a notification', 'aria-haspopup': 'menu', onclick: addMenu }, '+');
+    fill(el.panel,
+      h('div', { class: 'settings-head' },
+        h('div', null,
+          h('h2', null, 'Notifications'),
+          h('p', { class: 'muted' }, 'Each notification sends to one place when the things you tick happen. You can add several of each kind.')
+        ),
+        el.add
+      ),
+      el.empty,
+      el.list
+    );
+    paintNodes();
+  };
+
+  const renderDevices = list => {
+    const devices = Array.isArray(list) ? list : [];
+    if (!devices.length) {
+      fill(el.panel, card('Authorised devices',
+        h('p', { class: 'muted' }, 'No devices are paired. Phones and tablets you pair with this computer will be listed here, and you can revoke them at any time.')
+      ));
+      return;
+    }
+    fill(el.panel, card('Authorised devices',
+      h('ul', { class: 'settings-devices' }, devices.map(device => h('li', null,
+        h('div', { class: 'settings-device' },
+          h('strong', null, device.name || 'Unnamed device'),
+          h('span', { class: 'muted' }, `Added ${when(device.added)} \u00B7 Last used ${when(device.last)}`)
+        ),
+        h('button', { type: 'button', onclick: event => guard(event.currentTarget, async () => {
+          if (!(await ask(`Revoke "${device.name || 'this device'}"? It will not be able to connect to this computer until it is paired again.`, 'Revoke'))) return;
+          await api('deviceRevoke', { id: device.id });
+          toast('Device revoked.');
+          if (isOpen() && page.tab === 'devices') show('devices');
+        }) }, 'Revoke')
+      )))
+    ));
+  };
+
+  const cover = flag => {
+    if (flag) {
+      page.inert = [document.querySelector('header'), $('signin'), $('work')].filter(node => node && !node.inert);
+      page.inert.forEach(node => {
+        node.inert = true;
+      });
+    } else {
+      page.inert.forEach(node => {
+        node.inert = false;
+      });
+      page.inert = [];
+    }
+  };
+
+  const openSettings = tabName => {
+    if (app.state && !app.state.signedIn) return;
+    build();
+    const box = $('settings');
+    const wasOpen = !box.hidden;
+    box.hidden = false;
+    if (!wasOpen) cover(true);
+    show(tabName || page.tab);
+    box.scrollTop = 0;
+    el.tabs[page.tab].focus();
+  };
+
+  const closeSettings = () => {
+    const box = $('settings');
+    if (box.hidden) return;
+    box.hidden = true;
+    page.seq += 1;
+    cover(false);
+    const opener = $('open-settings');
+    if (opener && !opener.hidden) opener.focus();
+  };
+
+  const settingsSignedIn = isSignedIn => {
+    $('open-settings').hidden = !isSignedIn;
+    if (isSignedIn) return;
+    closeSettings();
+    page.nodes = [];
+    page.settings = null;
+  };
+
+  window.openSettings = openSettings;
+  window.closeSettings = closeSettings;
+  window.settingsSignedIn = settingsSignedIn;
+
+  $('open-settings').addEventListener('click', () => openSettings());
+
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !isOpen()) return;
+    if ($('ask') && $('ask').open) return;
+    if ($('menu') && !$('menu').hidden) return;
+    if ($('live') && !$('live').hidden) return;
+    event.preventDefault();
+    closeSettings();
+  }, true);
+
+  if (app.state) settingsSignedIn(!!app.state.signedIn);
+})();

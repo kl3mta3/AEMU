@@ -28,7 +28,8 @@ pub async fn serve(core: Arc<Core>, listener: std::net::TcpListener) {
     let mut app = Router::new()
         .route("/setup", get(setup))
         .route("/setup/created", get(created))
-        .route("/auth/callback", get(callback));
+        .route("/auth/callback", get(callback))
+        .route("/callback", get(web));
     if core.dev {
         app = app.route("/api/:name", post(api)).fallback(get(asset));
     }
@@ -80,6 +81,13 @@ async fn callback(State(core): Shared, headers: HeaderMap, Query(params): Params
         return forbidden();
     }
     show(core.callback_page(params.get("state").map(String::as_str), param(&params, "code")).await)
+}
+
+async fn web(State(core): Shared, headers: HeaderMap, Query(params): Params) -> Response {
+    if !host_ok(&core, &headers) {
+        return forbidden();
+    }
+    show(core.web_page(params.get("state").map(String::as_str), param(&params, "code")).await)
 }
 
 async fn api(State(core): Shared, headers: HeaderMap, Path(name): Path<String>, body: Bytes) -> Response {

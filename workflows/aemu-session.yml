@@ -44,6 +44,30 @@ on:
         description: sh or ps1
         type: string
         default: sh
+      session:
+        description: Live view session name
+        type: string
+        default: ""
+      offer:
+        description: Live view connection offer
+        type: string
+        default: ""
+      fps:
+        description: Live view frames per second
+        type: string
+        default: "10"
+      quality:
+        description: Live view picture height, 360 to 1080
+        type: string
+        default: "720"
+      shots:
+        description: Seconds between saved screenshots, 0 for none
+        type: string
+        default: "5"
+      record:
+        description: 1 to save a video recording in the results
+        type: string
+        default: "0"
 
 permissions:
   contents: read
@@ -55,6 +79,13 @@ env:
   AEMU_MINUTES: ${{ inputs.minutes }}
   AEMU_SCRIPT_B64: ${{ inputs.script_b64 }}
   AEMU_SCRIPT_KIND: ${{ inputs.script_kind }}
+  AEMU_OFFER: ${{ inputs.offer }}
+  AEMU_FPS: ${{ inputs.fps }}
+  AEMU_QUALITY: ${{ inputs.quality }}
+  AEMU_KEEP_S: ${{ inputs.shots }}
+  AEMU_RECORD: ${{ inputs.record }}
+  AEMU_STREAM_PY: |
+__AEMU_STREAM_PY__
 
 jobs:
   apple:
@@ -72,6 +103,35 @@ jobs:
           sw_vers
           xcodebuild -version
           xcrun simctl list devices available | tee "$RUNNER_TEMP/aemu/devices.txt"
+
+      - name: Start live view
+        if: ${{ inputs.mode != 'headless' }}
+        shell: bash
+        env:
+          AEMU_KIND: apple
+        run: |
+          export AEMU_OUT="$RUNNER_TEMP/aemu" AEMU_ANSWER_DIR="$RUNNER_TEMP/aemu-answer"
+          mkdir -p "$AEMU_OUT/screens" "$AEMU_ANSWER_DIR"
+          printf '%s\n' "$AEMU_STREAM_PY" > "$RUNNER_TEMP/aemu_stream.py"
+          PY=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3 || command -v python)
+          "$PY" -m venv "$RUNNER_TEMP/aemu-venv" || true
+          VPY="$RUNNER_TEMP/aemu-venv/bin/python"
+          [ -x "$VPY" ] || VPY="$RUNNER_TEMP/aemu-venv/Scripts/python.exe"
+          [ -x "$VPY" ] || VPY="$PY"
+          "$VPY" -m pip install --quiet --disable-pip-version-check aiortc pillow mss || echo "The live view library did not install"
+          nohup "$VPY" "$RUNNER_TEMP/aemu_stream.py" > "$AEMU_OUT/stream.log" 2>&1 &
+          echo $! > "$AEMU_OUT/stream.pid"
+          for I in $(seq 1 90); do [ -f "$AEMU_OUT/stream-ready" ] && break; sleep 1; done
+          cat "$AEMU_OUT/stream.log" || true
+
+      - name: Share live view address
+        if: ${{ inputs.mode != 'headless' && inputs.session != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: aemu-answer-${{ inputs.session }}
+          path: ${{ runner.temp }}/aemu-answer
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Boot simulator
         run: |
@@ -106,6 +166,7 @@ jobs:
           echo "${PICK#*|}" > "$AEMU_OUT/device.txt"
           xcrun simctl bootstatus "$UDID" -b
           echo "AEMU_UDID=$UDID" >> "$GITHUB_ENV"
+          echo "$UDID" > "$AEMU_OUT/udid.txt"
 
       - name: Run script
         if: ${{ inputs.script_b64 != '' }}
@@ -119,21 +180,14 @@ jobs:
             bash "$AEMU_OUT/script.sh" 2>&1 | tee "$AEMU_OUT/script.log"
           fi
 
-      - name: Capture screen
-        if: ${{ always() && inputs.mode != 'headless' && env.AEMU_UDID != '' }}
+      - name: Live session
+        if: ${{ always() && inputs.mode != 'headless' }}
+        shell: bash
         run: |
-          N="${AEMU_MINUTES//[^0-9]/}"
-          N="${N:-1}"
-          if [ "$N" -gt 30 ]; then N=30; fi
-          if [ "$N" -lt 1 ]; then N=1; fi
-          END=$(( $(date +%s) + N * 60 ))
-          I=0
-          while [ "$(date +%s)" -lt "$END" ]; do
-            I=$(( I + 1 ))
-            xcrun simctl io "$AEMU_UDID" screenshot "$AEMU_OUT/screens/$(printf '%04d' "$I").png" >/dev/null 2>&1 || true
-            sleep 5
-          done
-          echo "Captured $I screens"
+          OUT="$RUNNER_TEMP/aemu"
+          PID=$(cat "$OUT/stream.pid" 2>/dev/null || true)
+          while [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && [ ! -f "$OUT/stream-done" ]; do sleep 2; done
+          tail -n 20 "$OUT/stream.log" 2>/dev/null || true
 
       - name: Upload results
         if: ${{ always() }}
@@ -176,21 +230,41 @@ jobs:
             fi
           fi
           if [ "${AEMU_MODE:-stream}" != "headless" ]; then
-            N="${AEMU_MINUTES//[^0-9]/}"
-            N="${N:-1}"
-            if [ "$N" -gt 30 ]; then N=30; fi
-            if [ "$N" -lt 1 ]; then N=1; fi
-            END=$(( $(date +%s) + N * 60 ))
-            I=0
-            while [ "$(date +%s)" -lt "$END" ]; do
-              I=$(( I + 1 ))
-              adb exec-out screencap -p > "$OUT/screens/$(printf '%04d' "$I").png" 2>/dev/null || true
-              sleep 5
-            done
-            echo "Captured $I screens"
+            PID=$(cat "$OUT/stream.pid" 2>/dev/null || true)
+            while [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && [ ! -f "$OUT/stream-done" ]; do sleep 2; done
+            tail -n 20 "$OUT/stream.log" 2>/dev/null || true
           fi
           exit "$STATUS"
           SH
+
+      - name: Start live view
+        if: ${{ inputs.mode != 'headless' }}
+        shell: bash
+        env:
+          AEMU_KIND: android
+        run: |
+          export AEMU_OUT="$RUNNER_TEMP/aemu" AEMU_ANSWER_DIR="$RUNNER_TEMP/aemu-answer"
+          mkdir -p "$AEMU_OUT/screens" "$AEMU_ANSWER_DIR"
+          printf '%s\n' "$AEMU_STREAM_PY" > "$RUNNER_TEMP/aemu_stream.py"
+          PY=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3 || command -v python)
+          "$PY" -m venv "$RUNNER_TEMP/aemu-venv" || true
+          VPY="$RUNNER_TEMP/aemu-venv/bin/python"
+          [ -x "$VPY" ] || VPY="$RUNNER_TEMP/aemu-venv/Scripts/python.exe"
+          [ -x "$VPY" ] || VPY="$PY"
+          "$VPY" -m pip install --quiet --disable-pip-version-check aiortc pillow mss || echo "The live view library did not install"
+          nohup "$VPY" "$RUNNER_TEMP/aemu_stream.py" > "$AEMU_OUT/stream.log" 2>&1 &
+          echo $! > "$AEMU_OUT/stream.pid"
+          for I in $(seq 1 90); do [ -f "$AEMU_OUT/stream-ready" ] && break; sleep 1; done
+          cat "$AEMU_OUT/stream.log" || true
+
+      - name: Share live view address
+        if: ${{ inputs.mode != 'headless' && inputs.session != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: aemu-answer-${{ inputs.session }}
+          path: ${{ runner.temp }}/aemu-answer
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Run emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -243,6 +317,35 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           sleep 2
 
+      - name: Start live view
+        if: ${{ inputs.mode != 'headless' }}
+        shell: bash
+        env:
+          AEMU_KIND: desktop
+        run: |
+          export AEMU_OUT="$RUNNER_TEMP/aemu" AEMU_ANSWER_DIR="$RUNNER_TEMP/aemu-answer"
+          mkdir -p "$AEMU_OUT/screens" "$AEMU_ANSWER_DIR"
+          printf '%s\n' "$AEMU_STREAM_PY" > "$RUNNER_TEMP/aemu_stream.py"
+          PY=$(command -v python3.13 || command -v python3.12 || command -v python3.11 || command -v python3 || command -v python)
+          "$PY" -m venv "$RUNNER_TEMP/aemu-venv" || true
+          VPY="$RUNNER_TEMP/aemu-venv/bin/python"
+          [ -x "$VPY" ] || VPY="$RUNNER_TEMP/aemu-venv/Scripts/python.exe"
+          [ -x "$VPY" ] || VPY="$PY"
+          "$VPY" -m pip install --quiet --disable-pip-version-check aiortc pillow mss pyautogui || echo "The live view library did not install"
+          nohup "$VPY" "$RUNNER_TEMP/aemu_stream.py" > "$AEMU_OUT/stream.log" 2>&1 &
+          echo $! > "$AEMU_OUT/stream.pid"
+          for I in $(seq 1 90); do [ -f "$AEMU_OUT/stream-ready" ] && break; sleep 1; done
+          cat "$AEMU_OUT/stream.log" || true
+
+      - name: Share live view address
+        if: ${{ inputs.mode != 'headless' && inputs.session != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: aemu-answer-${{ inputs.session }}
+          path: ${{ runner.temp }}/aemu-answer
+          if-no-files-found: ignore
+          retention-days: 1
+
       - name: Run script
         if: ${{ inputs.script_b64 != '' }}
         run: |
@@ -256,39 +359,14 @@ jobs:
             bash "$OUT/script.sh" 2>&1 | tee "$OUT/script.log"
           fi
 
-      - name: Capture screen
+      - name: Live session
         if: ${{ always() && inputs.mode != 'headless' }}
+        shell: bash
         run: |
           OUT="$RUNNER_TEMP/aemu"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            cat > "$OUT/shot.ps1" <<'PS'
-          param([string]$Path)
-          Add-Type -AssemblyName System.Windows.Forms
-          Add-Type -AssemblyName System.Drawing
-          $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
-          $canvas = [System.Drawing.Graphics]::FromImage($image)
-          $canvas.CopyFromScreen($area.Left, $area.Top, 0, 0, $image.Size)
-          $image.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
-          PS
-          fi
-          N="${AEMU_MINUTES//[^0-9]/}"
-          N="${N:-1}"
-          if [ "$N" -gt 30 ]; then N=30; fi
-          if [ "$N" -lt 1 ]; then N=1; fi
-          END=$(( $(date +%s) + N * 60 ))
-          I=0
-          while [ "$(date +%s)" -lt "$END" ]; do
-            I=$(( I + 1 ))
-            FILE="$OUT/screens/$(printf '%04d' "$I").png"
-            case "$RUNNER_OS" in
-              macOS) screencapture -x "$FILE" >/dev/null 2>&1 || true ;;
-              Linux) import -display :99 -window root "$FILE" >/dev/null 2>&1 || true ;;
-              Windows) powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$OUT/shot.ps1")" "$(cygpath -w "$FILE")" >/dev/null 2>&1 || true ;;
-            esac
-            sleep 5
-          done
-          echo "Captured $I screens"
+          PID=$(cat "$OUT/stream.pid" 2>/dev/null || true)
+          while [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null && [ ! -f "$OUT/stream-done" ]; do sleep 2; done
+          tail -n 20 "$OUT/stream.log" 2>/dev/null || true
 
       - name: Upload results
         if: ${{ always() }}

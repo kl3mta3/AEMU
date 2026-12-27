@@ -6,11 +6,16 @@
 <meta name="aemu-key" content="__KEY__">
 <title>AEMU</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="schedule.css">
+<link rel="stylesheet" href="settings.css">
 </head>
 <body>
 <header>
   <div class="brand">AEMU<span>Action Execution and Monitoring Utility</span></div>
-  <div id="account"></div>
+  <div class="header-right">
+    <button id="open-settings" class="quiet" title="Settings, notifications and authorised devices" hidden>Settings</button>
+    <div id="account"></div>
+  </div>
 </header>
 
 <section id="signin" class="card" hidden>
@@ -25,9 +30,19 @@
     </div>
     <p class="muted">This window continues by itself once you approve.</p>
   </div>
+  <div id="web-wait" hidden>
+    <p>Approve AEMU on the GitHub page that just opened in your browser.</p>
+    <div class="row">
+      <button id="web-again" class="primary">Open the page again</button>
+      <button id="web-code">Use a code instead</button>
+      <button id="web-cancel">Cancel</button>
+    </div>
+    <p class="muted">This window continues by itself once you approve.</p>
+  </div>
   <div id="signin-form">
-    <p class="muted">Sign in each time you open AEMU. It can use every repository and organization your GitHub account can.</p>
+    <p class="muted">Sign in once. AEMU keeps you signed in on this PC until you choose Sign out. It can use every repository and organization your GitHub account can.</p>
     <button id="login-main" class="primary big">Sign in with GitHub</button>
+    <p><button id="login-code" class="quiet">Sign in with a code instead</button></p>
     <details id="setup-block">
       <summary>Advanced: limit AEMU to selected repositories</summary>
       <p>Instead of the normal sign-in, AEMU can connect through a GitHub App of your own that only reaches the repositories you choose.</p>
@@ -63,71 +78,78 @@
   <p id="signin-error" class="error" hidden></p>
 </section>
 
-<main id="work" hidden>
-  <section class="card" id="session-panel">
-    <h2>Session</h2>
+<div id="work" hidden>
+  <div id="topbar">
+    <span></span>
+    <div class="tabs" role="tablist">
+      <button id="tab-sessions" role="tab" class="on">Sessions</button>
+      <button id="tab-schedule" role="tab">Schedule</button>
+      <button id="tab-repo" role="tab">Repo</button>
+    </div>
+    <div class="row" id="picker-links">
+      <a id="manage-repos" class="muted" target="_blank" rel="noopener" hidden>Choose which repositories AEMU can use</a>
+      <button id="reload-repos" class="quiet">Reload list</button>
+    </div>
+  </div>
+  <div id="quota" hidden></div>
+  <div id="picker">
     <label>Organization
       <select id="owner-filter"></select>
     </label>
     <label>Repository
       <select id="repo-select"></select>
     </label>
+    <label>Branch
+      <select id="branch"></select>
+    </label>
+  </div>
+  <div id="new-repo" hidden>
+    <label>New repository name
+      <input id="new-repo-name" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="check"><input id="new-repo-private" type="checkbox" checked> Private</label>
+    <p id="new-repo-note" class="muted"></p>
     <div class="row">
-      <a id="manage-repos" class="muted" target="_blank" rel="noopener" hidden>Choose which repositories AEMU can use</a>
-      <button id="reload-repos" class="quiet">Reload list</button>
-      <button id="new-repo-toggle" class="quiet">New repository</button>
-    </div>
-    <div id="new-repo" hidden>
-      <label>New repository name
-        <input id="new-repo-name" autocomplete="off" spellcheck="false">
-      </label>
-      <label class="check"><input id="new-repo-private" type="checkbox" checked> Private</label>
-      <p id="new-repo-note" class="muted"></p>
       <button id="new-repo-create" class="primary">Create repository</button>
+      <button id="new-repo-cancel">Cancel</button>
     </div>
-    <div id="add-org" hidden>
-      <label>Add an organization
-        <select id="org-add"></select>
-      </label>
-      <button id="org-connect">Connect on GitHub</button>
-      <p class="muted">GitHub asks an owner of the organization to approve. The list here updates when you come back.</p>
-    </div>
-    <p id="repo-error" class="error" hidden></p>
-    <div id="platform-block">
-      <div class="pair">
-        <label>Platform
-          <select id="platform"></select>
-        </label>
-        <label>Version
-          <select id="version"></select>
-        </label>
-      </div>
-      <label id="device-label">Device
-        <select id="device"></select>
-      </label>
-      <p id="machine-note" class="muted"></p>
-    </div>
-    <div id="session-body" hidden>
-      <div id="repo-title"></div>
+  </div>
+  <div id="add-org" hidden>
+    <label>Add an organization
+      <select id="org-add"></select>
+    </label>
+    <button id="org-connect">Connect on GitHub</button>
+    <p class="muted">GitHub asks an owner of the organization to approve. The list here updates when you come back.</p>
+  </div>
+  <p id="repo-error" class="error" hidden></p>
 
-      <label>Action
+  <main id="sessions-view">
+    <section class="card" id="session-panel">
+      <div id="session-head"><h2>Session</h2><span id="cost" hidden></span></div>
+      <label title="What to run on GitHub's machines. Pick the AEMU session to start a device or desktop, pick one of this repository's own actions to run it, or add a new action.">Action
         <select id="workflow"></select>
       </label>
-      <label id="branch-label">Branch
-        <select id="branch"></select>
-      </label>
+      <div id="repo-title"></div>
+      <p id="unpushed-note" class="note" hidden></p>
+
+      <div id="platform-block">
+        <div class="pair">
+          <label title="The kind of device or computer to start, such as an iPhone, an Android phone or a Windows desktop.">Platform
+            <select id="platform"></select>
+          </label>
+          <label title="The operating system version to start. It also decides which GitHub machine is used, which sets the Cost multiplier.">Version
+            <select id="version"></select>
+          </label>
+        </div>
+        <label id="device-label" title="The device model the simulator or emulator pretends to be. It sets the screen size and shape.">Device
+          <select id="device"></select>
+        </label>
+        <p id="machine-note" class="muted"></p>
+      </div>
 
       <p id="install-note" class="note" hidden>AEMU adds one file to this repository the first time you start: <code>.github/workflows/aemu-session.yml</code>. It tells GitHub how to run the session.</p>
 
       <div id="session-inputs" hidden>
-        <fieldset>
-          <legend>Mode</legend>
-          <label class="check"><input type="radio" name="mode" value="stream" checked> Capture the screen</label>
-          <label class="check"><input type="radio" name="mode" value="headless"> Headless (script and logs only)</label>
-        </fieldset>
-        <label>Capture time (minutes)
-          <input id="minutes" type="number" min="1" max="30" value="1">
-        </label>
         <div id="drop" tabindex="0">
           <strong>Drop files here</strong>
           <span>A .sh or .ps1 script runs on the machine. A .yml action gets added to the repository.</span>
@@ -162,44 +184,149 @@
         </label>
       </div>
 
-      <button id="start" class="primary big">Start</button>
-      <p id="session-message" class="muted"></p>
-
-      <details id="upload-block">
-        <summary>Upload code to this repository</summary>
-        <p class="muted">Sends a folder from this PC as one commit to the branch chosen above. Files listed in .gitignore are left out.</p>
-        <button id="pick-folder">Choose folder</button>
-        <p id="folder-note" class="muted" hidden></p>
-        <label>Commit message
-          <input id="push-message" value="Update from AEMU" spellcheck="false">
+      <fieldset id="app-options">
+        <legend title="These are AEMU's own options. They stay the same whichever action you pick.">AEMU options</legend>
+        <label class="check" id="live-on-label"><input id="live-on" type="checkbox" checked> Video of the screen</label>
+        <div class="pair" id="live-settings">
+          <label title="How long the device stays on once its screen is up, from 1 to 30 minutes. You can stop it sooner from the live view. A longer time uses more of your minutes, multiplied by the Cost shown above.">Keep open (minutes)
+            <input id="minutes" type="number" min="1" max="30" value="5">
+          </label>
+          <label title="How many pictures of the screen the live view shows each second. Higher is smoother but needs more of the machine and of your connection.">Frames per second
+            <select id="fps">
+              <option>1</option><option>2</option><option>5</option><option>8</option><option selected>10</option><option>12</option><option>15</option><option>18</option><option>20</option>
+            </select>
+          </label>
+        </div>
+        <label id="quality-label" title="How sharp the live view is. Higher needs a faster connection: about 0.7 Mbps for 360p, 1.2 for 480p, 2.5 for 720p and 5 for 1080p. AEMU measures your connection when it connects and lowers the bitrate if it has to.">Quality
+          <select id="quality">
+            <option value="360">360p</option>
+            <option value="480">480p</option>
+            <option value="720" selected>720p</option>
+            <option value="1080">1080p</option>
+          </select>
         </label>
-        <label class="check"><input id="push-prune" type="checkbox"> Also delete files on GitHub that are not in the folder</label>
-        <button id="push" class="primary" disabled>Upload</button>
-      </details>
-    </div>
-  </section>
+        <p id="live-warning" class="note" hidden></p>
+        <label class="check" id="shots-on-label"><input id="shots-on" type="checkbox" checked> Screenshots</label>
+        <label id="shots-every-label" title="How often a picture of the screen is saved. The pictures come back as a build when the run finishes, so you can look through them afterwards.">Screenshot every
+          <select id="shots-every">
+            <option value="1">1 second</option>
+            <option value="2">2 seconds</option>
+            <option value="5" selected>5 seconds</option>
+            <option value="10">10 seconds</option>
+            <option value="30">30 seconds</option>
+            <option value="60">1 minute</option>
+          </select>
+        </label>
+        <label class="check" id="headless-label" title="Nothing opens while the action runs. The video and screenshots you ticked are recorded on the machine and come back with the build when it finishes. Use this when you do not want to watch."><input id="headless-on" type="checkbox"> Headless: record to the build, do not open the screen</label>
+        <label class="check" id="auto-download-label"><input id="auto-download" type="checkbox"> Download builds automatically when a run finishes</label>
+      </fieldset>
+      <button id="start" class="primary big">Start</button>
+      <button id="open-screen" class="big" hidden></button>
+      <p id="session-message" class="muted"></p>
+    </section>
 
-  <section class="card" id="runs-panel">
-    <div class="row spread">
-      <h2>Runs and builds</h2>
-      <div class="row">
-        <button id="open-downloads">Downloads folder</button>
-        <button id="refresh-runs">Refresh</button>
+    <section class="card" id="runs-panel">
+      <div class="row spread">
+        <h2>Runs and builds</h2>
+        <div class="row">
+          <select id="run-filter" aria-label="Show runs of"></select>
+          <button id="open-downloads">Downloads folder</button>
+          <button id="refresh-runs">Refresh</button>
+        </div>
       </div>
-    </div>
-    <ul id="run-list"></ul>
-  </section>
-</main>
+      <ul id="run-list"></ul>
+    </section>
+  </main>
+
+  <main id="schedule-view" hidden></main>
+
+  <main id="repo-view" hidden>
+    <section class="card" id="repo-side">
+      <div class="menubar">
+        <button data-menu="add">Add</button>
+        <button data-menu="repository">Repository</button>
+        <button data-menu="branch">Branch</button>
+      </div>
+      <div id="repo-empty">
+        <p id="repo-empty-text" class="muted"></p>
+        <button id="clone-here" class="primary">Clone to this PC</button>
+        <button id="locate-here">It is already on this PC</button>
+      </div>
+      <div id="repo-body" hidden>
+        <div class="row spread" id="sync">
+          <span id="sync-text" class="muted"></span>
+          <button id="sync-button"></button>
+        </div>
+        <p id="merge-note" class="note" hidden></p>
+        <div class="subtabs" role="tablist">
+          <button id="sub-changes" role="tab" class="on">Changes</button>
+          <button id="sub-history" role="tab">History</button>
+        </div>
+        <div id="changes-pane">
+          <label class="check" id="check-all-label"><input type="checkbox" id="check-all"> <span id="changes-count"></span></label>
+          <ul id="change-list"></ul>
+          <div id="commit-box">
+            <input id="commit-summary" placeholder="Summary (required)" spellcheck="true" aria-label="Summary">
+            <textarea id="commit-description" rows="2" placeholder="Description" aria-label="Description"></textarea>
+            <button id="commit" class="primary">Commit</button>
+            <div id="after-commit" hidden>
+              <p id="last-commit" class="muted"></p>
+              <div class="row">
+                <button id="push-now" class="primary">Push</button>
+                <button id="undo-commit">Undo</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div id="history-pane" hidden>
+          <ul id="history-list"></ul>
+          <button id="history-more" class="quiet" hidden>Show older commits</button>
+        </div>
+      </div>
+    </section>
+    <section class="card" id="repo-main">
+      <div id="diff-head"></div>
+      <ul id="commit-files" hidden></ul>
+      <div id="diff"></div>
+    </section>
+  </main>
+</div>
+
+<div id="live" tabindex="0" hidden>
+  <div id="live-bar">
+    <strong id="live-title"></strong>
+    <span id="live-status" class="muted"></span>
+    <span class="grow"></span>
+    <button id="live-back" hidden>Back</button>
+    <button id="live-home" hidden>Home</button>
+    <button id="live-stop">Stop session</button>
+    <button id="live-close">Close view</button>
+  </div>
+  <div id="live-stage">
+    <video id="live-screen" autoplay muted playsinline disablepictureinpicture hidden></video>
+    <p id="live-wait" class="muted"></p>
+  </div>
+  <p id="live-note" class="muted"></p>
+</div>
+<div id="menu" hidden></div>
 
 <dialog id="ask">
   <p id="ask-text"></p>
+  <input id="ask-input" autocomplete="off" spellcheck="false" hidden>
+  <select id="ask-select" hidden></select>
   <div class="row end">
     <button id="ask-no">Cancel</button>
     <button id="ask-yes" class="primary">Continue</button>
   </div>
 </dialog>
 
+<div id="settings" hidden></div>
+<div id="window-root" hidden></div>
 <div id="toast" hidden></div>
 <script src="app.js"></script>
+<script src="schedule.js"></script>
+<script src="editor.js"></script>
+<script src="runners.js"></script>
+<script src="settings.js"></script>
 </body>
 </html>

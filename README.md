@@ -13,7 +13,7 @@ The machines are GitHub's own hosted runners. AEMU starts them, watches them, an
 - Run any action that already exists in a repository
 - Add a new action by dropping a file, filling in a short form, or typing the code
 - Create a new repository
-- Upload a folder from your PC to a repository before running anything
+- Work on a repository from your PC: see changes, commit, push, pull, branch and merge
 - Download builds and other files a run produced
 
 ## Install
@@ -25,12 +25,25 @@ Windows may show a "Windows protected your PC" warning because the app is not si
 
 ## Sign in
 
-You sign in with GitHub every time you open AEMU.
+You sign in with GitHub once. AEMU keeps you signed in on this PC, in the Windows Credential Manager, until you click **Sign out**. It also reopens the organization, repository and branch you used last.
 
-1. Click **Sign in with GitHub**.
-2. AEMU shows a short code and copies it for you. Your browser opens GitHub's sign-in page.
-3. Paste the code on that page and approve.
-4. Go back to AEMU. It continues by itself.
+1. Click **Sign in with GitHub**. Your browser opens GitHub.
+2. Approve AEMU there.
+3. Go back to AEMU. It continues by itself.
+
+If the browser page does not work, click **Sign in with a code instead**. AEMU shows a short code to paste on GitHub.
+
+## Minutes left
+
+Above the dropdowns, AEMU shows how many GitHub Actions minutes the selected account or organization has left this month. It is green while there is plenty, yellow at 120 or fewer, orange at 60 or fewer, and red at zero or below. Below zero it also shows what GitHub has charged. Hold the mouse over it for the plan and the amount used.
+
+The number is in base (Linux) minutes. Other machines use them up faster: **Cost: 10.3x** at the top right of the Session panel means one minute on that platform uses 10.3 base minutes. AEMU reads GitHub's current prices about once a day, so the multiplier follows any price change. Public repositories are free and are not counted. For an organization, GitHub only shares this with owners and billing managers.
+
+## The tray icon
+
+Minimizing AEMU sends it to the icons next to the clock. Hold the mouse over the icon to see how many runs are running and done for the selected repository. Click the icon to open AEMU again. Right-click it for **Open AEMU** and **Close AEMU**.
+
+## What AEMU can reach
 
 After signing in, AEMU can use every repository and organization your GitHub account can.
 
@@ -38,21 +51,31 @@ After signing in, AEMU can use every repository and organization your GitHub acc
 
 **If you want AEMU limited to a few repositories:** open **Advanced: limit AEMU to selected repositories** on the sign-in screen and follow the three steps there. This creates a GitHub App of your own that only reaches the repositories you choose.
 
+## Finding your way around
+
+Two buttons sit under the AEMU title: **Sessions** and **Repo**. Below them are three dropdowns that stay the same on both:
+
+- **Organization:** an organization, or **Personal Account (No Organization)** for your own repositories.
+- **Repository:** the repository to work in.
+- **Branch:** the branch to run on or work on.
+
+**Sessions** is where you start machines and actions and download what they produce. **Repo** is where you work on the repository's files from your PC.
+
 ## Start a session
 
-1. **Organization:** choose an organization, or **None (my account)** for your own repositories.
-2. **Repository:** choose the repository to work in.
+1. Choose the **Organization**, **Repository** and **Branch** at the top.
+2. **Action:** leave it on **AEMU session**.
 3. **Platform** and **Version:** choose what to run on, for example Android and an API level, or iOS and an iOS version.
 4. **Device:** choose the device, where the platform has them (iPhone 17 Pro, Pixel 9, and so on).
-5. **Action:** leave it on **AEMU session**.
-6. **Branch:** choose the branch to run on.
-7. **Mode:**
+5. **Mode:**
    - **Capture the screen** takes screenshots for the number of minutes you set.
    - **Headless** runs your script and keeps only the logs.
-8. Optional: drop a `.sh` or `.ps1` script onto **Drop files here**. It runs on the machine once it has started.
-9. Click **Start**.
+6. Optional: drop a `.sh` or `.ps1` script onto **Drop files here**. It runs on the machine once it has started.
+7. Click **Start**.
 
 The first time you start a session in a repository, AEMU adds one file to it: `.github/workflows/aemu-session.yml`. That file tells GitHub how to run the session. AEMU asks before adding it.
+
+Runs use what is on GitHub. If your PC has commits or changes that are not pushed yet, AEMU says so above the platform choice.
 
 ## Run an action that is already in the repository
 
@@ -68,37 +91,165 @@ There are three ways:
 - **Use the form:** choose **New action from a template** in the Action dropdown. Give it a name, choose a machine, and type the commands to run. Tick **Save a folder as a build** if the commands produce files you want to download.
 - **Type the code:** choose **New action from code** and write the action yourself.
 
-## Create a repository
+## The Repo tab
+
+The Repo tab works like GitHub Desktop. It needs a copy of the repository on your PC.
+
+### Get a repository onto your PC
+
+Pick the repository at the top, open **Repo**, then:
+
+- **Clone to this PC** downloads it into a folder you choose.
+- **It is already on this PC** points AEMU at a folder you already have.
+
+AEMU remembers the folder next time.
+
+### Make and send changes
+
+1. Edit the files with any editor.
+2. **Changes** lists every file that changed. Click one to see what changed on the right.
+3. Untick any file you do not want in this commit.
+4. Type a **Summary** (and a **Description** if you want) and click **Commit**.
+5. Click **Push** to send the commit to GitHub. **Undo** takes back a commit that has not been pushed; its changes stay on your PC.
+
+AEMU asks before it pushes or undoes anything. The **×** beside a file throws that file's changes away, after asking.
+
+**History** lists earlier commits. Click one to see its files and changes. **Revert** adds a new commit that undoes it.
+
+The line above the tabs shows the branch and how many commits are waiting to push or pull. The button beside it does whichever is needed.
+
+### The three menus
+
+- **Add:** create a new repository, add a folder that is already on your PC, or clone the selected repository.
+- **Repository:** push, pull, fetch, view on GitHub, show the folder, open it in Visual Studio Code or a terminal.
+- **Branch:** new branch, rename, delete, compare with another branch, merge another branch in, publish, discard all changes.
+
+To switch branch, use the **Branch** dropdown at the top while you are on the Repo tab.
+
+### Create a repository
 
 1. Choose where it should live in the **Organization** dropdown.
-2. Click **New repository**.
+2. Open **Repo**, then **Add**, then **New repository**.
 3. Type a name. Leave **Private** ticked unless you want it public.
-4. Click **Create repository**.
+4. Click **Create repository**. AEMU offers to clone it straight away.
 
 The new repository starts with a README so actions can run in it straight away.
 
-## Upload code to a repository
+### When AEMU asks for Git
 
-Use this to send changes from your PC before you run an action on them.
+AEMU has git built in, so there is nothing to install. Three things need the full Git program: large file storage (Git LFS), commit hooks, and repositories connected over SSH. If a repository uses one of these, AEMU tells you and links the download. Once Git is installed, AEMU uses it for that repository automatically.
 
-1. Choose the repository and branch.
-2. Open **Upload code to this repository** at the bottom of the Session panel.
-3. Click **Choose folder** and pick the folder on your PC.
-4. Change the commit message if you want.
-5. Click **Upload**.
+### Merge conflicts
 
-Good to know:
+If a pull or merge runs into conflicts, AEMU lists the files. Fix them in your editor, then commit to finish. **Branch**, then **Abort the merge**, cancels it and throws away uncommitted changes.
 
-- Only new and changed files are sent, as a single commit.
-- Files listed in `.gitignore` are left out.
-- Files on GitHub that are not in your folder stay where they are, unless you tick **Also delete files on GitHub that are not in the folder**.
-- One upload can carry about 450 new or changed files, and each file can be up to 40 MB. For anything bigger, use git or GitHub Desktop.
+## Live view
+
+When **Video of the screen** is ticked in **AEMU options**, AEMU connects to the machine when the action starts. Click **Open screen**, under Start or on the run, to watch it as live video. **Close view** hides it without ending anything; click **Open screen** again to come back. Several runs can be connected at once; **Open screen** then lets you choose which one to watch.
+
+- **Frames per second:** 1 to 20. Higher is smoother.
+- **Quality:** 360p to 1080p. AEMU measures your connection when it connects and lowers the bitrate if the connection cannot carry the quality you picked. It warns you before you start if a combination is likely to stutter.
+- Click or drag on the picture to tap or swipe. Type to send keys. This works on Android and on the Windows, macOS and Linux desktops. Apple simulators show the screen but do not take taps yet, and update only a few times a second.
+- **Keep open (minutes)** is how long the device stays on. **Stop session** ends the live view sooner.
+- The top of the live view shows the frame rate being sent, the picture size, the measured connection speed and the time left.
+- The connection goes straight from your PC to GitHub's machine. On some networks, such as strict office firewalls, it cannot be made. The run still finishes.
+
+**Headless** records without opening anything: the video (as `recording.mp4`) and the screenshots you ticked come back with the build when the run finishes.
+
+**Screenshots** is separate. It saves a picture of the screen every few seconds and returns them as a build, with or without the video. It costs the machine very little, so it suits slow machines and is useful when you want to look through the pictures afterwards.
+
+These options work for the AEMU session and for any action that contains AEMU's live view step. For other actions they are greyed out.
+
+## The Schedule tab
+
+**Schedule** runs things for you at set times. AEMU has to be running for this, in its window or in the tray, and the PC has to be on.
+
+A **Scheduled Task** belongs to the repository and branch chosen at the top. It holds one or more **Scheduled Events**, which run in order from top to bottom.
+
+**Make a task**
+
+1. Pick the repository and branch at the top.
+2. Click **Add**. A window opens.
+3. Give the task a name, then click **+** to add events:
+   - **Session:** runs the AEMU session or one of the repository's actions. Video and screenshots are recorded and come back with the build. The next event waits for the run to finish. Each Session event has its own **Organization**, **Repository** and **Branch**, which start as the task's and can be changed to any repository you can reach.
+   - **Repository:** pull, push, merge another branch, or create a branch, on the copy of the repository on this PC. AEMU never forces. If a pull or merge hits a conflict, AEMU undoes it, stops the task and tells you. Each Repository event also has its own **Organization**, **Repository** and **Branch**. Leave Branch on "The branch that is checked out" to work on whatever branch the copy is on. If you pick a branch and the copy is on another one, AEMU switches to it, does the work and switches back; it refuses if there are changes that are not committed.
+   - **Script:** runs a script on this PC (not on GitHub). Type its path, browse for it, drop it in, or click **Create** to write one.
+   - **Wait:** choose **for** to pause for a number of milliseconds, seconds, minutes or hours, or **till** to pause until a time of day. If that time has already passed today, it waits until that time tomorrow.
+   - **Notify:** sends a message to one of your notifications.
+   - **Saved Event:** reuses an event you saved earlier.
+4. Each event has a **...** menu to duplicate, move, delete or save it as a Saved Event. Drag an event by its header to reorder. Click the arrow to minimise it.
+5. For each event choose what happens if it fails: stop the task, or carry on.
+6. At the bottom pick the date and time. Turn on **Repeat** to run it daily, weekly, monthly or on chosen days of the week.
+7. Click **Save task**.
+
+**See the schedule**
+
+The right side shows what is coming up, as a **Calendar** or a **List**. Click a day to open it. Use the search box to find a task, and **Only this repository** to hide the others. Right-click any entry to edit, copy, run or delete it. Right-click a task in the list on the left for the same, plus **Show past runs** and **Turn off**.
+
+## Runners (optional)
+
+AEMU runs everything on your computer. A **runner** is optional: an always-on copy of AEMU's engine, with no window, that you host yourself, usually in Docker on a small server. With one, Scheduled Tasks can run while your PC is off.
+
+**Start a runner**
+
+From the AEMU folder, with Docker installed:
+
+```
+docker compose -f runner/docker-compose.yml up -d --build
+docker compose -f runner/docker-compose.yml logs
+```
+
+The log shows a pairing code, such as `ABCD-1234`. It works once and for 30 minutes; restart the runner to get a new one. On Coolify, add the repository as a Docker Compose resource and point it at `runner/docker-compose.yml`.
+
+Put the runner behind HTTPS. AEMU refuses to pair with a runner on the internet over plain `http://`; plain `http://` is only accepted on your own computer or network.
+
+**Pair it with AEMU**
+
+1. In AEMU click **Settings**, then **Runners**, then **+**.
+2. Enter a name, the runner's address and the pairing code, and click **Pair**.
+3. Click **Sign the runner in to GitHub**. AEMU shows a code; enter it on GitHub. The runner gets its own sign-in. Your computer's sign-in is never copied to it.
+
+**Use it in a Scheduled Task**
+
+Once a runner is paired, the **+** menu in a task offers a **Runner** node. Events you add under it are sent to that runner.
+
+- **Everything under one Runner node:** the whole task moves to the runner and is scheduled from there. It shows in your Schedule with the runner's name, and you can run, stop, turn off, edit and remove it from AEMU.
+- **Only some events under a Runner node:** the task stays on your PC, which hands just those events to the runner when it reaches them.
+
+On a runner, script events run on the server, repository events use the runner's own copy of the repository, and a Notify event sends from the server, so AEMU copies that notification's settings to the runner when you save the task.
+
+**Runner settings** (environment variables)
+
+| Name | What it does |
+|---|---|
+| `AEMU_NAME` | The name shown in AEMU |
+| `AEMU_PORT` | Port to listen on (default 4790) |
+| `AEMU_HOME` | Where it keeps its data (default `/data`; keep this on a volume) |
+| `AEMU_PAIR_CODE` | Set your own pairing code, at least 8 letters or numbers |
+| `AEMU_GITHUB_TOKEN` | Sign in with a GitHub token instead of the code from AEMU |
+| `AEMU_VAULT_KEY` | 64 hex characters used to encrypt the runner's stored secrets; without it the runner makes its own key file in its data folder |
+| `AEMU_EXTRA_CA` | Path to an extra certificate to trust, for networks that inspect HTTPS |
+
+## Settings
+
+Click **Settings** at the top right.
+
+- **General:** what to do with a task that was missed while AEMU was closed (skip it, run it at the next start, or skip it and notify you), starting AEMU with the computer, your editor, the downloads folder, and the default frame rate and quality.
+- **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Telegram, ntfy, Pushover, a webhook or a desktop notice. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message.
+- **Runners:** pair, check, sign in and remove runners, and see or revoke the devices paired with each one.
+- **Authorised devices:** phones and tablets paired with this computer, with **Revoke**. This stays empty until the mobile app exists.
+
+Passwords and webhook addresses are kept in the computer's secure store (Windows Credential Manager, macOS Keychain or the Linux keyring), not in a file. Tasks, history and settings are kept in a database file in the `.aemu` folder in your home folder.
 
 ## Runs and builds
 
+Right-click a run for its actions: open its screen, download or show its builds, view it on GitHub, copy its link, or cancel it. Changed files and commits on the **Repo** tab have right-click menus too. Files: open in your editor, show in Explorer, copy the path, add to `.gitignore`, ignore all files with that ending, and discard. Commits: revert, cherry-pick onto another branch, create a branch or a tag from it, check it out, reset to it, change the latest commit's message, squash the latest commit into the one before, copy its ID, and view it on GitHub.
+
 The **Runs and builds** panel lists recent runs for the selected repository and shows whether each one is waiting, running, finished or failed.
 
-- Click **Download** next to a build to save it.
+- Use the dropdown next to **Downloads folder** to show the runs of one action only.
+- Click **Download build** on a run to save what it produced. A run with several builds shows **Builds** instead: it opens a list with a **Download** button for each one and **Download all** at the top.
+- Tick **Download builds automatically when a run finishes**, above **Start**, to have AEMU save them by itself while it is open or in the tray.
 - Click **Downloads folder** to open where they are saved: the `AEMU` folder inside your Downloads folder.
 - Click **Refresh** to update the list.
 

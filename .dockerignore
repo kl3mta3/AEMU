@@ -1,0 +1,8 @@
+**/target
+node_modules
+dist
+src-tauri/gen
+src-tauri/icons
+.git
+tests
+ui

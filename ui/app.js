@@ -73,6 +73,20 @@ const app = {
   saved: new Map(),
   specs: new Map(),
   select: null,
+  tab: 'sessions',
+  branch: null,
+  filter: '',
+  local: null,
+  sub: 'changes',
+  sel: null,
+  unchecked: new Set(),
+  history: [],
+  historyMore: false,
+  commitSha: null,
+  commit: null,
+  commitFile: null,
+  warned: new Set(),
+  active: new Set(),
   watchUntil: 0,
   loginTimer: null,
   toastTimer: null
@@ -84,7 +98,9 @@ async function api(name, body) {
       return await tauri.invoke('api', { name, body: body || {} });
     } catch (error) {
       if (error && error.status === 401) refreshState().catch(() => {});
-      throw new Error((error && error.message) || String(error));
+      const failure = new Error((error && error.message) || String(error));
+      failure.status = error && error.status;
+      throw failure;
     }
   }
   const res = await fetch('/api/' + name, {
@@ -95,7 +111,9 @@ async function api(name, body) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401) refreshState().catch(() => {});
-    throw new Error(data.error || 'Request failed');
+    const failure = new Error(data.error || 'Request failed');
+    failure.status = res.status;
+    throw failure;
   }
   return data;
 }
@@ -134,25 +152,38 @@ function toast(message, bad) {
   app.toastTimer = setTimeout(() => (box.hidden = true), bad ? 8000 : 4000);
 }
 
-function ask(message, yes) {
+function ask(message, yes, extra) {
   const dialog = $('ask');
+  const input = $('ask-input');
+  const select = $('ask-select');
   $('ask-text').textContent = message;
   $('ask-yes').textContent = yes || 'Continue';
+  input.hidden = !(extra && extra.input !== undefined);
+  select.hidden = !(extra && extra.options);
+  if (!input.hidden) input.value = extra.input;
+  if (!select.hidden) fill(select, extra.options.map(option => h('option', { value: option }, option)));
   return new Promise(resolve => {
     const done = answer => {
       $('ask-yes').onclick = null;
       $('ask-no').onclick = null;
+      input.onkeydown = null;
       dialog.oncancel = null;
       dialog.close();
       resolve(answer);
     };
-    $('ask-yes').onclick = () => done(true);
+    $('ask-yes').onclick = () => done(!input.hidden ? input.value.trim() || false : !select.hidden ? select.value || false : true);
     $('ask-no').onclick = () => done(false);
+    input.onkeydown = event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      $('ask-yes').click();
+    };
     dialog.oncancel = event => {
       event.preventDefault();
       done(false);
     };
     dialog.showModal();
+    if (!input.hidden) input.select();
   });
 }
 
@@ -196,6 +227,7 @@ function dot(item) {
 async function refreshState() {
   app.state = await api('state');
   renderAccount();
+  if (typeof settingsSignedIn === 'function') settingsSignedIn(app.state.signedIn);
   $('signin').hidden = app.state.signedIn;
   $('work').hidden = !app.state.signedIn;
   clearTimeout(app.loginTimer);
@@ -211,6 +243,7 @@ async function refreshState() {
       }, 2000);
     }
   } else if (!app.repos) {
+    loadPrices();
     await loadRepos();
   }
 }
@@ -230,8 +263,10 @@ function renderAccount() {
 function renderSignin() {
   const login = app.state.login;
   const waiting = login && !login.error;
+  const web = !!app.state.web && !waiting;
   $('signin-code').hidden = !waiting;
-  $('signin-form').hidden = !!waiting;
+  $('web-wait').hidden = !web;
+  $('signin-form').hidden = !!waiting || web;
   if (waiting) {
     $('user-code').textContent = login.userCode;
     $('verify-link').href = login.verifyUrl;
@@ -243,9 +278,9 @@ function renderSignin() {
   $('login-app').disabled = !ready;
   $('app-note').textContent = ready
     ? `Connected through your GitHub App ${app.state.appName}.`
-    : 'Run the first-time setup below once. After that, use the button here each time.';
-  $('pending-note').hidden = !app.state.pending;
-  if (app.state.pending) $('setup-block').open = true;
+    : 'Run the first-time setup below once. After that, use the button here to sign in.';
+  $('pending-note').hidden = !app.state.pending || web;
+  if (app.state.pending && !web) $('setup-block').open = true;
 }
 
 async function copyCode() {
@@ -281,9 +316,10 @@ async function loadRepos() {
   manage.hidden = !result.manageUrl;
   if (result.manageUrl) manage.href = result.manageUrl;
   const me = app.state.user.login;
+  const last = lastPicks();
   const known = result.orgs || [];
   const orgs = [...new Set([...known.map(org => org.login), ...app.repos.map(repo => repo.owner)])].filter(owner => owner !== me).sort((a, b) => a.localeCompare(b));
-  fill($('owner-filter'), h('option', { value: me }, 'None (my account)'), orgs.map(owner => h('option', { value: owner }, owner)));
+  fill($('owner-filter'), h('option', { value: me }, 'Personal Account (No Organization)'), orgs.map(owner => h('option', { value: owner }, owner)));
   const connected = new Set((result.connected || []).map(name => String(name).toLowerCase()));
   const missing = known.filter(org => !connected.has(String(org.login).toLowerCase()));
   $('add-org').hidden = !(result.appMode && result.manageUrl);
@@ -291,7 +327,83 @@ async function loadRepos() {
     missing.map(org => h('option', { value: `${result.manageUrl}/permissions?target_id=${org.id}` }, org.login)),
     h('option', { value: result.pickUrl || result.manageUrl || '' }, missing.length ? 'Another account (choose on GitHub)' : 'Choose the account on GitHub')
   );
+  if (last.owner && (last.owner === me || orgs.includes(last.owner))) $('owner-filter').value = last.owner;
   renderRepos();
+  loadMinutes();
+  if (last.repo && app.repos.some(repo => repo.full === last.repo && repo.owner === $('owner-filter').value)) {
+    $('repo-select').value = last.repo;
+    selectRepo(last.repo, last.branch);
+  }
+}
+
+function minutesView(found, owner) {
+  if (!found) return { text: 'Checking minutes', tone: 'muted', title: '' };
+  if (found.error) return { text: 'Minutes left: not available', tone: 'muted', title: found.error };
+  if (found.left === null || found.left === undefined) {
+    return {
+      text: `${found.used.toLocaleString()} minutes used this month`,
+      tone: 'muted',
+      title: 'GitHub did not say which plan this account is on, so AEMU cannot work out what is left.'
+    };
+  }
+  const left = found.left;
+  const tone = left <= 0 ? 'red' : left <= 60 ? 'orange' : left <= 120 ? 'yellow' : 'green';
+  const text = left > 0 || !(found.charged > 0)
+    ? `${left.toLocaleString()} minutes left this month`
+    : `${left.toLocaleString()} minutes ($${found.charged.toFixed(2)})`;
+  const title = [
+    `${owner}: GitHub ${found.plan} plan, ${found.includedMinutes.toLocaleString()} base minutes included each month.`,
+    `Counted against the plan: ${found.used.toLocaleString()} minutes on private repositories ($${found.spent.toFixed(2)} of $${found.included.toFixed(2)}).`,
+    `Ignored as free: ${(found.ignored || 0).toLocaleString()} minutes on public repositories.`,
+    found.unnamed ? `${found.unnamed.toLocaleString()} of the counted minutes came with no repository name, so AEMU could not tell if they were free.` : '',
+    found.charged > 0 ? `Over the plan: GitHub has charged $${found.charged.toFixed(2)} so far this month.` : '',
+    `Shown in base (Linux) minutes. A Windows minute uses ${multiplier('windows-2025')} of these and a macOS minute ${multiplier('macos-26')}.`,
+    'Resets on the 1st.'
+  ].filter(Boolean).join('\n');
+  return { text, tone, title };
+}
+
+function renderMinutes(found) {
+  const box = $('quota');
+  const owner = $('owner-filter').value;
+  box.hidden = !owner;
+  if (!owner) return;
+  const view = minutesView(found, owner);
+  box.className = view.tone;
+  box.textContent = view.text;
+  box.title = view.title;
+}
+
+async function loadMinutes() {
+  const owner = $('owner-filter').value;
+  if (!owner || !app.repos) return renderMinutes(null);
+  if (app.minutesFor !== owner) renderMinutes(null);
+  app.minutesFor = owner;
+  const today = new Date();
+  const open = app.repos.filter(repo => repo.owner === owner && !repo.private).map(repo => repo.name);
+  let found;
+  try {
+    found = await api('minutes', { owner, year: today.getUTCFullYear(), month: today.getUTCMonth() + 1, public: open });
+  } catch (error) {
+    found = { error: error.message };
+  }
+  if ($('owner-filter').value === owner) renderMinutes(found);
+}
+
+function lastPicks() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('aemu-last') || '{}');
+    return saved && app.state.user && saved.login === app.state.user.login ? saved : {};
+  } catch (error) {
+    return {};
+  }
+}
+
+function remember() {
+  if (!app.repos || !app.state || !app.state.user) return;
+  const last = lastPicks();
+  const branch = app.branch || (last.repo === app.repo ? last.branch : '') || '';
+  localStorage.setItem('aemu-last', JSON.stringify({ login: app.state.user.login, owner: $('owner-filter').value, repo: app.repo || '', branch }));
 }
 
 function renderRepos() {
@@ -305,24 +417,36 @@ function renderRepos() {
   $('repo-select').disabled = !list.length;
 }
 
-function clearRepo() {
-  app.repo = null;
-  app.info = null;
-  app.runs = [];
-  app.open.clear();
-  app.details.clear();
-  renderSession();
-  renderRuns();
-}
-
-async function selectRepo(full) {
+function resetRepo(full) {
   app.repo = full;
   app.info = null;
+  app.local = null;
+  app.branch = null;
+  app.filter = '';
   app.runs = [];
+  app.active = new Set();
   app.open.clear();
   app.details.clear();
+  app.sel = null;
+  app.unchecked.clear();
+  app.history = [];
+  app.historyMore = false;
+  app.commitSha = null;
+  app.commit = null;
+  app.commitFile = null;
   renderSession();
   renderRuns();
+  renderRepo();
+}
+
+function clearRepo() {
+  resetRepo(null);
+}
+
+async function selectRepo(full, branch) {
+  resetRepo(full);
+  app.want = branch || null;
+  loadLocal();
   try {
     const info = await api('repo', { repo: full });
     if (app.repo !== full) return;
@@ -342,18 +466,51 @@ async function reloadRepo() {
   renderSession();
 }
 
-function renderSession() {
-  $('session-body').hidden = !app.repo;
-  if (!app.repo) {
-    $('platform-block').hidden = false;
-    return;
-  }
+function renderBranches() {
   const info = app.info;
-  fill($('repo-title'),
-    app.repo,
-    info ? h('span', { class: 'tag' + (info.private ? '' : ' public') }, info.private ? 'Private: uses your Actions minutes' : 'Public: free minutes') : h('span', { class: 'muted' }, 'Loading')
+  const local = app.local && app.local.local ? app.local : null;
+  const remote = info ? info.branches : [];
+  const all = [...new Set([...remote, ...(local ? local.locals : [])])];
+  if (info && app.want) {
+    if (all.includes(app.want)) app.branch = app.want;
+    app.want = null;
+  }
+  if (!app.branch || !all.includes(app.branch)) app.branch = info && all.includes(info.defaultBranch) ? info.defaultBranch : all[0] || null;
+  if (info && app.branch) remember();
+  const select = $('branch');
+  fill(select, all.length
+    ? all.map(name => h('option', { value: name, selected: name === app.branch }, !info || remote.includes(name) ? name : `${name} (not on GitHub yet)`))
+    : h('option', { value: '' }, app.repo ? 'Loading' : 'Pick a repository'));
+  select.disabled = !all.length;
+}
+
+function renderRunFilter() {
+  const list = app.info ? app.info.workflows : [];
+  if (!list.some(workflow => String(workflow.id) === app.filter)) app.filter = '';
+  const select = $('run-filter');
+  fill(select,
+    h('option', { value: '' }, 'All actions'),
+    [...list].sort((a, b) => a.name.localeCompare(b.name)).map(workflow => h('option', { value: workflow.id, selected: String(workflow.id) === app.filter }, workflow.name))
   );
-  const session = app.state.sessionWorkflow;
+  select.disabled = !list.length;
+}
+
+function renderUnpushed() {
+  const note = $('unpushed-note');
+  const local = app.local && app.local.local ? app.local : null;
+  const bits = [];
+  if (local && local.ahead) bits.push(`${local.ahead} commit${local.ahead === 1 ? '' : 's'} not pushed`);
+  if (local && local.files.length) bits.push(`${local.files.length}${local.more ? '+' : ''} changed file${local.files.length === 1 ? '' : 's'} not committed`);
+  note.hidden = !bits.length;
+  if (bits.length) note.textContent = `This PC has ${bits.join(' and ')} on ${local.branch || 'this copy'}. Runs use what is on GitHub, so push first if the run needs them.`;
+}
+
+function renderSession() {
+  const info = app.info;
+  fill($('repo-title'), app.repo
+    ? [app.repo, info ? h('span', { class: 'tag' + (info.private ? '' : ' public') }, info.private ? 'Private: uses your Actions minutes' : 'Public: free minutes') : h('span', { class: 'muted' }, 'Loading')]
+    : h('span', { class: 'muted' }, 'Pick a repository above.'));
+  const session = app.state ? app.state.sessionWorkflow : '';
   const wanted = app.select || $('workflow').value || session;
   app.select = null;
   const others = info ? info.workflows.filter(workflow => workflow.file !== session).sort((a, b) => a.name.localeCompare(b.name)) : [];
@@ -367,7 +524,9 @@ function renderSession() {
       h('option', { value: NEW_CODE, selected: wanted === NEW_CODE }, 'New action from code')
     )
   );
-  fill($('branch'), (info ? info.branches : []).map(branch => h('option', { value: branch, selected: branch === info.defaultBranch }, branch)));
+  renderBranches();
+  renderRunFilter();
+  renderUnpushed();
   renderInputs();
 }
 
@@ -406,8 +565,50 @@ function renderDevices() {
   }));
   $('device-label').hidden = !devices.length;
   const where = { apple: 'A simulator on', android: 'An emulator on', desktop: 'The desktop of' }[platform.family];
-  const cost = version.runner.startsWith('macos') ? ' On private repositories macOS minutes count ten-fold.' : version.runner.startsWith('windows') ? ' On private repositories Windows minutes count double.' : '';
+  const times = multiplier(version.runner);
+  const cost = times > 1 ? ` On private repositories each minute here counts as ${times} base minutes.` : '';
   $('machine-note').textContent = `${where} a GitHub ${version.runner} machine.${cost}`;
+  renderCost();
+}
+
+const RATES = { actions_linux: 0.006, actions_linux_arm: 0.005, actions_windows: 0.01, actions_windows_arm: 0.01, actions_macos: 0.062 };
+
+function multiplier(runner) {
+  const rates = (app.prices && app.prices.rates) || RATES;
+  const arm = runner.endsWith('-arm');
+  const sku = runner.startsWith('macos') ? 'actions_macos' : runner.startsWith('windows') ? (arm ? 'actions_windows_arm' : 'actions_windows') : arm ? 'actions_linux_arm' : 'actions_linux';
+  const base = rates.actions_linux || RATES.actions_linux;
+  return Math.round(((rates[sku] || RATES[sku]) / base) * 10) / 10;
+}
+
+function renderCost() {
+  const box = $('cost');
+  const choice = $('workflow').value;
+  const session = app.state ? app.state.sessionWorkflow : '';
+  let runner = '';
+  if (choice === session) {
+    const platform = PLATFORMS.find(item => item.id === $('platform').value);
+    const version = platform && (platform.versions[$('version').selectedIndex] || platform.versions[0]);
+    runner = version ? version.runner : '';
+  } else if (choice === NEW_TEMPLATE) {
+    runner = $('template-runner').value;
+  }
+  box.hidden = !runner;
+  if (!runner) return;
+  box.textContent = `Cost: ${multiplier(runner)}x`;
+  const when = app.prices && app.prices.current && app.prices.fetched ? `GitHub's prices were last checked ${ago(new Date(app.prices.fetched).toISOString())}.` : "Using AEMU's built-in prices: GitHub's price list could not be read.";
+  box.title = `Platform Cost Multiplier is the multiplier for additional cost of some platforms.\nOne minute on ${runner} uses ${multiplier(runner)} base (Linux) minutes.\n${when}`;
+}
+
+async function loadPrices() {
+  try {
+    app.prices = await api('prices');
+  } catch (error) {
+    return;
+  }
+  renderCost();
+  const version = $('version');
+  if (version.options.length) renderDevices();
 }
 
 function sessionInputs() {
@@ -441,6 +642,23 @@ async function loadSpec(file) {
   if ($('workflow').value === file) renderInputs();
 }
 
+const QUALITY_KBPS = { 360: 700, 480: 1200, 720: 2500, 1080: 5000 };
+
+function liveWarning(family) {
+  const fps = Number($('fps').value);
+  const quality = Number($('quality').value);
+  const notes = [];
+  if (family === 'apple' && fps > 5) notes.push('Apple simulators can only be captured about 2 to 4 times a second for now, so a higher setting will not look smoother.');
+  if (quality >= 1080 && fps > 10) notes.push('1080p above 10 frames a second is likely to stutter: GitHub\'s standard machines have no graphics card.');
+  else if (quality >= 720 && fps >= 18) notes.push('720p at this rate is near the limit of GitHub\'s standard machines and may not hold.');
+  if (quality >= 1080) notes.push('1080p needs a connection of about 5 Mbps.');
+  return notes.join(' ');
+}
+
+function liveCapable(spec) {
+  return !!spec && !!spec.inputs && ['offer', 'session'].every(name => spec.inputs.some(input => input.name === name));
+}
+
 function inputField(input) {
   const title = input.description ? `${input.name}: ${input.description}` : input.name;
   let control;
@@ -458,7 +676,7 @@ function inputField(input) {
 function renderInputs() {
   const info = app.info;
   const choice = $('workflow').value;
-  const session = app.state.sessionWorkflow;
+  const session = app.state ? app.state.sessionWorkflow : '';
   const isSession = choice === session;
   const isNew = choice === NEW_TEMPLATE || choice === NEW_CODE;
   const start = $('start');
@@ -469,9 +687,34 @@ function renderInputs() {
   $('install-note').hidden = !(isSession && info && !info.sessionInstalled);
   $('new-template').hidden = choice !== NEW_TEMPLATE;
   $('new-code').hidden = choice !== NEW_CODE;
-  $('branch-label').hidden = isNew;
   $('workflow-inputs').hidden = isSession || isNew;
-  $('minutes').closest('label').hidden = document.querySelector('input[name="mode"]:checked').value !== 'stream';
+  const picked = isSession || isNew ? null : app.specs.get(specKey(choice));
+  const canLive = isSession || liveCapable(picked);
+  const liveBox = $('live-on');
+  liveBox.disabled = !canLive;
+  $('live-on-label').title = canLive
+    ? 'Live video of the machine\'s screen. After Start, click Open screen to watch it and to tap and type. With Headless ticked it is recorded to the build instead.'
+    : 'This action has no AEMU live view step, so its screen cannot be shown. The AEMU session and actions made for AEMU live view support it.';
+  $('live-on-label').classList.toggle('off', !canLive);
+  const showLive = canLive && liveBox.checked;
+  $('live-settings').hidden = !showLive;
+  $('quality-label').hidden = !showLive;
+  const warning = showLive ? liveWarning(isSession ? pickedPlatform().family : /android/i.test(choice) ? 'android' : /ios|apple/i.test(choice) ? 'apple' : 'desktop') : '';
+  $('live-warning').hidden = !warning;
+  $('live-warning').textContent = warning;
+  $('headless-on').disabled = !canLive;
+  $('headless-label').classList.toggle('off', !canLive);
+  const shotsBox = $('shots-on');
+  shotsBox.disabled = !canLive;
+  $('shots-on-label').classList.toggle('off', !canLive);
+  $('shots-on-label').title = canLive
+    ? 'Saves pictures of the screen while the action runs and returns them as a build. It works with or without the live video, and costs the machine very little.'
+    : 'This action has no AEMU step, so AEMU cannot take pictures of its screen.';
+  $('shots-every-label').hidden = !canLive || !shotsBox.checked;
+  $('minutes').closest('label').hidden = false;
+  $('live-settings').hidden = !canLive || !(liveBox.checked || shotsBox.checked);
+  $('fps').closest('label').hidden = !showLive;
+  $('app-options').hidden = isNew;
   $('template-path-label').hidden = !$('template-artifacts').checked;
   if (choice === NEW_CODE && !$('code-text').value) $('code-text').value = STARTER;
 
@@ -507,10 +750,12 @@ function renderInputs() {
       start.disabled = true;
       message = spec.error || 'This action cannot be started by hand. Its file needs a "workflow_dispatch" trigger.';
     } else {
-      fill(box, spec.inputs.length ? spec.inputs.map(inputField) : h('p', { class: 'muted' }, 'This action has no options.'));
+      const shown = liveCapable(spec) ? spec.inputs.filter(input => !['offer', 'session', 'minutes', 'fps', 'quality', 'shots', 'record', 'every_ms'].includes(input.name)) : spec.inputs;
+      fill(box, shown.length ? shown.map(inputField) : h('p', { class: 'muted' }, 'This action has no options of its own.'));
     }
   }
   $('session-message').textContent = message;
+  renderCost();
 }
 
 function encodeScript(text) {
@@ -570,6 +815,259 @@ async function dispatch(payload, tries) {
   }
 }
 
+const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
+const lives = new Map();
+let liveShown = null;
+
+function liveFor(run) {
+  for (const item of lives.values()) if (item.run === run) return item;
+  return null;
+}
+
+function liveDraw() {
+  const item = liveShown;
+  if (!item) return;
+  $('live-title').textContent = item.label;
+  $('live-back').hidden = item.family !== 'android';
+  $('live-home').hidden = item.family !== 'android';
+  $('live-status').textContent = item.status;
+  $('live-note').textContent = item.note;
+  $('live-wait').textContent = item.wait;
+  $('live-wait').hidden = item.playing;
+  const screen = $('live-screen');
+  if (screen.srcObject !== (item.stream || null)) screen.srcObject = item.stream || null;
+  screen.hidden = !item.playing;
+}
+
+function liveSet(item, changes) {
+  Object.assign(item, changes);
+  if (liveShown === item) liveDraw();
+}
+
+function liveEnd(item) {
+  if (!item) return;
+  clearTimeout(item.timer);
+  if (item.dc) item.dc.onmessage = null;
+  if (item.pc) item.pc.close();
+  item.pc = null;
+  item.dc = null;
+  lives.delete(item.session);
+  if (liveShown === item) {
+    liveShown = null;
+    $('live').hidden = true;
+    $('live-screen').srcObject = null;
+  }
+  renderOpenScreen();
+  renderRuns();
+}
+
+function liveSend(message, item) {
+  const target = item || liveShown;
+  if (target && target.dc && target.dc.readyState === 'open') target.dc.send(JSON.stringify(message));
+}
+
+async function liveOffer() {
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: STUN }] });
+  const dc = pc.createDataChannel('aemu');
+  dc.binaryType = 'arraybuffer';
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  const item = {
+    session: [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join(''),
+    repo: app.repo,
+    pc,
+    dc,
+    run: 0,
+    label: 'session',
+    family: 'other',
+    status: 'Starting',
+    note: '',
+    wait: 'Waiting for GitHub to start the machine. This usually takes under a minute.',
+    playing: false,
+    stream: null,
+    quality: Number($('quality').value),
+    mbps: 0,
+    probe: null,
+    timer: null,
+    since: Date.now()
+  };
+  lives.set(item.session, item);
+  pc.addTransceiver('video', { direction: 'recvonly' });
+  pc.ontrack = event => {
+    if (!lives.has(item.session)) return;
+    liveSet(item, { stream: event.streams[0] || new MediaStream([event.track]) });
+  };
+  dc.onopen = () => liveSet(item, { status: 'Connected. Waiting for the first picture.', wait: 'Connected. The screen appears as soon as the device is up.' });
+  dc.onclose = () => {
+    if (!lives.has(item.session)) return;
+    liveSet(item, { status: 'Disconnected.' });
+    if (liveShown !== item || $('live').hidden) liveEnd(item);
+  };
+  dc.onmessage = event => liveMessage(item, event);
+  pc.onconnectionstatechange = () => {
+    if (!lives.has(item.session)) return;
+    if (pc.connectionState === 'failed') {
+      liveSet(item, { status: 'Could not connect.', playing: false, wait: 'A direct connection to the machine could not be made from this network. The run continues and its pictures are saved as a build.' });
+    }
+  };
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise(resolve => {
+    if (pc.iceGatheringState === 'complete') return resolve();
+    const timer = setTimeout(resolve, 4000);
+    pc.addEventListener('icegatheringstatechange', () => {
+      if (pc.iceGatheringState === 'complete') {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+  return { item, session: item.session, offer: btoa(JSON.stringify({ type: pc.localDescription.type, sdp: pc.localDescription.sdp, stun: STUN })) };
+}
+
+function liveOpen(item, label, family) {
+  item.label = label;
+  item.family = family;
+  item.since = Date.now();
+  liveWatch(item);
+  renderOpenScreen();
+}
+
+function liveShow(item) {
+  const target = item || [...lives.values()].pop();
+  if (!target || !lives.has(target.session)) return;
+  liveShown = target;
+  liveDraw();
+  $('live').hidden = false;
+  $('live').focus();
+}
+
+function renderOpenScreen() {
+  const button = $('open-screen');
+  const open = [...lives.values()];
+  button.hidden = !open.length;
+  if (open.length === 1) button.textContent = `Open screen: ${open[0].label}`;
+  else if (open.length > 1) button.textContent = `Open a screen (${open.length} connected)`;
+}
+
+function liveWatch(item) {
+  clearTimeout(item.timer);
+  item.timer = setTimeout(async () => {
+    if (!lives.has(item.session) || !item.pc) return;
+    if (Date.now() - item.since > 15 * 60 * 1000) {
+      return void liveSet(item, { status: 'The machine never answered.', wait: 'The machine did not answer within 15 minutes. Check the run in the list.' });
+    }
+    let found = null;
+    try {
+      found = await api('answer', { repo: item.repo, session: item.session });
+    } catch (error) {
+      found = null;
+    }
+    if (!lives.has(item.session) || !item.pc) return;
+    if (found && found.ready && found.answer) {
+      item.run = found.run || 0;
+      renderRuns();
+      liveSet(item, { status: 'Connecting', wait: 'The machine is up. Connecting to it.' });
+      try {
+        await item.pc.setRemoteDescription(found.answer);
+      } catch (error) {
+        liveSet(item, { status: 'Could not connect.', wait: `The connection details were not accepted: ${error.message}` });
+      }
+      return;
+    }
+    if (found && found.ready && found.failed) {
+      return void liveSet(item, { status: 'Live view is off for this run.', wait: 'The machine could not set up the live view. The run continues and its pictures are saved as a build.' });
+    }
+    liveWatch(item);
+  }, 4000);
+}
+
+function liveMessage(item, event) {
+  if (typeof event.data !== 'string') {
+    const probe = item.probe;
+    if (!probe) return;
+    probe.got += event.data.byteLength;
+    if (probe.got < probe.want) return;
+    item.probe = null;
+    const seconds = Math.max(0.02, (performance.now() - probe.at) / 1000);
+    item.mbps = (probe.want * 8) / seconds / 1e6;
+    const need = QUALITY_KBPS[item.quality] || 2500;
+    const room = Math.floor(item.mbps * 700);
+    if (room < need) {
+      liveSend({ t: 'cap', kbps: Math.max(150, room) }, item);
+      liveSet(item, { note: `Your connection to this machine measured about ${item.mbps.toFixed(1)} Mbps, so AEMU lowered the picture bitrate to fit. A lower Quality setting will look cleaner.` });
+    }
+    return;
+  }
+  let message;
+  try {
+    message = JSON.parse(event.data);
+  } catch (error) {
+    return;
+  }
+  if (message.t === 'probe') {
+    item.probe = { want: message.n, got: 0, at: performance.now() };
+  } else if (message.t === 'stats') {
+    const left = Math.max(0, message.left || 0);
+    const speed = item.mbps ? ` · link about ${item.mbps >= 20 ? 'over 20' : item.mbps.toFixed(1)} Mbps` : '';
+    liveSet(item, {
+      status: `Live · ${message.fps} of ${message.want} fps · ${message.w}×${message.h}${speed} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`,
+      note: item.note.startsWith('Waiting for the screen') ? '' : item.note,
+      playing: true
+    });
+  } else if (message.t === 'note') {
+    liveSet(item, { note: message.s });
+  }
+}
+
+function livePoint(event) {
+  const box = $('live-screen').getBoundingClientRect();
+  return { x: Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)), y: Math.min(1, Math.max(0, (event.clientY - box.top) / box.height)) };
+}
+
+let liveDown = null;
+$('live-screen').addEventListener('pointerdown', event => {
+  event.preventDefault();
+  $('live').focus();
+  liveDown = { ...livePoint(event), at: Date.now() };
+  $('live-screen').setPointerCapture(event.pointerId);
+});
+$('live-screen').addEventListener('pointerup', event => {
+  if (!liveDown) return;
+  const from = liveDown;
+  const to = livePoint(event);
+  liveDown = null;
+  if (Math.hypot(to.x - from.x, to.y - from.y) < 0.02) liveSend({ t: 'tap', x: from.x, y: from.y });
+  else liveSend({ t: 'swipe', x: from.x, y: from.y, x2: to.x, y2: to.y, ms: Math.min(3000, Math.max(80, Date.now() - from.at)) });
+});
+$('live').addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  const named = { Enter: 'enter', Backspace: 'backspace', Tab: 'tab', Escape: 'escape' }[event.key];
+  if (named) {
+    event.preventDefault();
+    liveSend({ t: 'key', k: named });
+  } else if (event.key.length === 1) {
+    event.preventDefault();
+    liveSend({ t: 'text', s: event.key });
+  }
+});
+$('live-back').addEventListener('click', () => liveSend({ t: 'key', k: 'back' }));
+$('live-home').addEventListener('click', () => liveSend({ t: 'key', k: 'home' }));
+$('live-stop').addEventListener('click', async () => {
+  if (!(await ask('Stop this session now? The machine shuts down and stops using minutes.', 'Stop session'))) return;
+  liveSend({ t: 'stop' });
+  if (liveShown) liveSet(liveShown, { status: 'Stopping' });
+});
+$('live-close').addEventListener('click', () => {
+  const item = liveShown;
+  $('live').hidden = true;
+  if (item && (!item.dc || item.dc.readyState !== 'open')) liveEnd(item);
+  else liveShown = null;
+});
+$('open-screen').addEventListener('click', event => {
+  const open = [...lives.values()];
+  if (open.length <= 1) return void liveShow(open[0]);
+  popMenu(event, open.map(item => [item.label, () => liveShow(item)]));
+});
+
 async function start(button) {
   await guard(button, async () => {
     const choice = $('workflow').value;
@@ -580,12 +1078,17 @@ async function start(button) {
     let tries = 1;
     if (choice === app.state.sessionWorkflow) {
       Object.assign(inputs, sessionInputs());
-      inputs.mode = document.querySelector('input[name="mode"]:checked').value;
+      inputs.mode = $('live-on').checked || $('shots-on').checked ? 'stream' : 'headless';
+      inputs.record = $('live-on').checked && $('headless-on').checked ? '1' : '0';
+      inputs.shots = $('shots-on').checked ? $('shots-every').value : '0';
       inputs.minutes = String(Math.min(30, Math.max(1, parseInt($('minutes').value, 10) || 1)));
       inputs.script_b64 = app.script ? encodeScript(app.script.text) : '';
       inputs.script_kind = app.script && /\.ps1$/i.test(app.script.name) ? 'ps1' : 'sh';
+      inputs.fps = $('fps').value;
+      inputs.quality = $('quality').value;
       if (!app.info.sessionInstalled) {
-        if (!(await ask(`AEMU will add .github/workflows/${choice} to ${app.info.defaultBranch} of ${app.repo}, then start the session.`, 'Add and start'))) return;
+        const verb = app.info.sessionOutdated ? 'update' : 'add';
+        if (!(await ask(`AEMU will ${verb} .github/workflows/${choice} on ${app.info.defaultBranch} of ${app.repo}, then start the session.`, app.info.sessionOutdated ? 'Update and start' : 'Add and start'))) return;
         await api('install', { repo: app.repo });
         app.info.sessionInstalled = true;
         renderInputs();
@@ -596,8 +1099,31 @@ async function start(button) {
         inputs[field.dataset.input] = field.type === 'checkbox' ? String(field.checked) : field.value;
       }
     }
-    await dispatch({ repo: app.repo, workflow: choice, ref: $('branch').value, inputs }, tries);
-    toast('Started. The run appears in the list within a few seconds.');
+    const other = choice !== app.state.sessionWorkflow && liveCapable(app.specs.get(specKey(choice)));
+    if (other) {
+      const names = app.specs.get(specKey(choice)).inputs.map(input => input.name);
+      if (names.includes('minutes')) inputs.minutes = String(Math.min(30, Math.max(1, parseInt($('minutes').value, 10) || 1)));
+      if (names.includes('fps')) inputs.fps = $('fps').value;
+      if (names.includes('quality')) inputs.quality = $('quality').value;
+      if (names.includes('shots')) inputs.shots = $('shots-on').checked ? $('shots-every').value : '0';
+      if (names.includes('record')) inputs.record = $('live-on').checked && $('headless-on').checked ? '1' : '0';
+    }
+    const watch = $('live-on').checked && !$('headless-on').checked && (other || choice === app.state.sessionWorkflow);
+    let made = null;
+    if (watch) {
+      made = await liveOffer();
+      inputs.session = made.session;
+      inputs.offer = made.offer;
+    }
+    try {
+      await dispatch({ repo: app.repo, workflow: choice, ref: $('branch').value, inputs }, tries);
+    } catch (error) {
+      if (made) liveEnd(made.item);
+      throw error;
+    }
+    const shownName = $('workflow').selectedOptions[0] ? $('workflow').selectedOptions[0].textContent : choice;
+    if (made) liveOpen(made.item, other ? shownName : inputs.label, other ? (/android/i.test(choice) ? 'android' : 'other') : inputs.family);
+    toast(watch ? 'Started. Click Open screen to watch it.' : 'Started. The run appears in the list within a few seconds.');
     app.watchUntil = Date.now() + 90000;
     setTimeout(() => loadRuns().catch(() => {}), 3000);
   });
@@ -630,9 +1156,16 @@ async function takeFiles(files) {
 async function loadRuns() {
   if (!app.repo) return;
   const full = app.repo;
-  const runs = await api('runs', { repo: full });
+  const runs = await api('runs', { repo: full, workflow: Number(app.filter) || 0 });
   if (app.repo !== full) return;
   app.runs = runs;
+  const before = app.active;
+  app.active = new Set(runs.filter(run => run.status !== 'completed').map(run => run.id));
+  if ($('auto-download').checked) {
+    for (const run of runs) {
+      if (before.has(run.id) && run.status === 'completed' && waiting(run).length) autoSave(run);
+    }
+  }
   await Promise.all(
     runs.filter(run => app.open.has(run.id) && (run.status !== 'completed' || !app.details.has(run.id) || app.details.get(run.id).live)).map(run => loadDetail(run))
   );
@@ -659,6 +1192,111 @@ async function toggleRun(run) {
     toast(error.message, true);
   }
   renderRuns();
+}
+
+function waiting(run) {
+  return (run.artifacts || []).filter(artifact => !artifact.expired && !app.saved.has(artifact.id));
+}
+
+async function saveRun(run) {
+  let total = 0;
+  for (const artifact of waiting(run)) {
+    const result = await api('download', { repo: app.repo, id: artifact.id, name: artifact.name });
+    app.saved.set(artifact.id, result.file);
+    total += result.size;
+  }
+  return total;
+}
+
+function autoSave(run) {
+  const count = waiting(run).length;
+  saveRun(run)
+    .then(total => toast(`Downloaded ${count === 1 ? 'the build' : `${count} builds`} from ${run.name} (${size(total)}).`))
+    .catch(error => toast(`Could not download the build from ${run.name}: ${error.message}`, true))
+    .finally(renderRuns);
+}
+
+function runButton(run) {
+  const list = run.artifacts || [];
+  if (!list.length) return null;
+  const live = list.filter(artifact => !artifact.expired);
+  if (!live.length) return h('button', { disabled: true, title: 'GitHub has deleted this build' }, 'Build expired');
+  const left = waiting(run);
+  if (list.length > 1) {
+    return h('button', {
+      class: left.length ? 'primary' : '',
+      'aria-haspopup': 'menu',
+      onclick: event => {
+        event.stopPropagation();
+        openBuilds(event.target, run);
+      }
+    }, `Builds (${list.length}) \u25BE`);
+  }
+  if (!left.length) {
+    return h('button', {
+      onclick: event => {
+        event.stopPropagation();
+        guard(event.target, () => api('reveal', { file: app.saved.get(live[0].id) }));
+      }
+    }, 'Show in folder');
+  }
+  return h('button', {
+    class: 'primary',
+    title: left.map(artifact => `${artifact.name} (${size(artifact.size)})`).join('\n'),
+    onclick: event => {
+      event.stopPropagation();
+      guard(event.target, async () => {
+        event.target.textContent = 'Downloading';
+        try {
+          const total = await saveRun(run);
+          toast(`Saved ${left.length === 1 ? left[0].name : `${left.length} builds`} (${size(total)}).`);
+        } finally {
+          renderRuns();
+        }
+      });
+    }
+  }, left.length > 1 ? `Download ${left.length} builds` : 'Download build');
+}
+
+function drawBuilds() {
+  const menu = $('menu');
+  const run = app.runs.find(item => `builds-${item.id}` === menu.dataset.name);
+  if (!run) return closeMenu();
+  const left = waiting(run);
+  fill(menu,
+    h('button', {
+      class: 'all',
+      disabled: !left.length,
+      onclick: event =>
+        guard(event.target, async () => {
+          event.target.textContent = 'Downloading';
+          try {
+            const total = await saveRun(run);
+            toast(`Saved ${plural(left.length, 'build')} (${size(total)}).`);
+          } finally {
+            renderRuns();
+          }
+        })
+    }, left.length ? 'Download all' : 'All downloaded'),
+    h('hr'),
+    run.artifacts.map(renderArtifact)
+  );
+}
+
+function openBuilds(button, run) {
+  const menu = $('menu');
+  const name = `builds-${run.id}`;
+  if (!menu.hidden && menu.dataset.name === name) return closeMenu();
+  closeMenu();
+  menu.dataset.name = name;
+  menu.classList.add('builds');
+  drawBuilds();
+  menu.hidden = false;
+  const box = button.getBoundingClientRect();
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
+  menu.style.left = `${Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8))}px`;
+  menu.style.top = `${box.bottom + height + 12 > window.innerHeight ? Math.max(8, box.top - height - 4) : box.bottom + 4}px`;
 }
 
 function renderArtifact(artifact) {
@@ -702,19 +1340,171 @@ function renderRunBody(run) {
   );
 }
 
+function trayText() {
+  if (!app.state || !app.state.signedIn) return 'AEMU\nNot signed in';
+  if (!app.repo) return 'AEMU\nNo repository chosen';
+  const done = app.runs.filter(run => run.status === 'completed');
+  const good = done.filter(run => run.conclusion === 'success').length;
+  const bad = done.filter(run => ['failure', 'timed_out', 'startup_failure'].includes(run.conclusion)).length;
+  const name = app.repo.split('/')[1].slice(0, 40);
+  return `AEMU: ${name}\nRunning: ${app.runs.length - done.length}\nDone: ${done.length} (${good} ok, ${bad} failed)`;
+}
+
+function updateTray() {
+  if (!tauri) return;
+  const text = trayText();
+  if (text === app.trayText) return;
+  app.trayText = text;
+  tauri.invoke('tray', { text }).catch(() => {});
+}
+
+async function cancelRun(run) {
+  if (!(await ask(`Cancel "${run.name}"? It stops on GitHub and cannot be resumed.`, 'Cancel run'))) return;
+  await api('cancel', { repo: app.repo, id: run.id });
+  toast('Cancelling. GitHub takes a few seconds to stop the run.');
+  app.watchUntil = Date.now() + 60000;
+  setTimeout(() => loadRuns().catch(() => {}), 3000);
+}
+
+function popMenu(event, items) {
+  event.preventDefault();
+  event.stopPropagation();
+  closeMenu();
+  const menu = $('menu');
+  menu.dataset.name = 'context';
+  fill(menu, items.filter(item => item !== false).map(item =>
+    item
+      ? h('button', { role: 'menuitem', disabled: !!item[2], onclick: () => { closeMenu(); guard(null, item[1]); } }, item[0])
+      : h('hr')
+  ));
+  menu.hidden = false;
+  menu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 8))}px`;
+}
+
+async function copyText(text, what) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`${what} copied.`);
+  } catch (error) {
+    toast('Could not copy.', true);
+  }
+}
+
+function runMenu(event, run) {
+  const left = waiting(run);
+  const saved = (run.artifacts || []).find(artifact => app.saved.has(artifact.id));
+  popMenu(event, [
+    liveFor(run.id) ? ['Open screen', () => liveShow(liveFor(run.id))] : false,
+    ['Download builds', async () => { const total = await saveRun(run); toast(`Saved ${plural(left.length, 'build')} (${size(total)}).`); renderRuns(); }, !left.length],
+    ['Show downloaded build in folder', () => api('reveal', { file: app.saved.get(saved.id) }), !saved],
+    null,
+    ['View on GitHub', () => openExternal(run.url)],
+    ['Copy link', () => copyText(run.url, 'Link')],
+    null,
+    ['Cancel run', () => cancelRun(run), run.status === 'completed']
+  ]);
+}
+
+function fileMenu(event, file) {
+  const open = what => () => api('gitOpen', { repo: app.repo, what, file: file.path });
+  const gone = file.status === 'deleted';
+  popMenu(event, [
+    ['Open in default editor', open('file'), gone],
+    app.state.notepadPlus ? ['Open in Notepad++', open('npp'), gone] : false,
+    ['Show in Explorer', open('reveal'), gone],
+    ['Copy path', () => copyText(file.path, 'Path')],
+    ['Copy full path', () => copyText(`${localCopy().path.replace(/[\\/]$/, '')}/${file.path}`, 'Path'), !localCopy()],
+    null,
+    ['Add to .gitignore', async () => { await api('gitOpen', { repo: app.repo, what: 'ignore', file: file.path }); await afterGit(); }],
+    /\.[^./\\]+$/.test(file.path) ? [`Ignore all ${file.path.match(/\.[^./\\]+$/)[0]} files`, async () => { await api('gitOpen', { repo: app.repo, what: 'ignoreExt', file: file.path }); await afterGit(); }] : false,
+    ['Discard changes', () => discard([file.path]), localCopy() && localCopy().busy]
+  ]);
+}
+
+function commitMenu(event, commit) {
+  const local = localCopy();
+  const latest = app.history.length && app.history[0].sha === commit.sha;
+  const others = local ? local.locals.filter(name => name !== local.branch) : [];
+  const done = async text => { toast(text); await afterGit(); await loadHistory(false); };
+  popMenu(event, [
+    ['Revert this commit', () => revertCommit(commit)],
+    ['Cherry-pick onto another branch', async () => {
+      const target = await ask(`Copy "${commit.summary}" onto which branch? AEMU switches to that branch first.`, 'Cherry-pick', { options: others });
+      if (!target) return;
+      await switchBranch(target);
+      if (localCopy() && localCopy().branch !== target) return;
+      merged(await api('gitCherryPick', { repo: app.repo, sha: commit.sha }), `Copied onto ${target}.`);
+      await afterGit();
+    }, !others.length],
+    null,
+    ['Create a branch from this commit', async () => {
+      const name = await ask('Name for the new branch:', 'Create branch', { input: '' });
+      if (!name) return;
+      await api('gitBranchAt', { repo: app.repo, sha: commit.sha, name });
+      await done(`Created and switched to ${name}.`);
+    }],
+    ['Create a tag', async () => {
+      const name = await ask('Name for the tag:', 'Create tag', { input: '' });
+      if (!name) return;
+      await api('gitTag', { repo: app.repo, sha: commit.sha, name });
+      toast(`Tagged as ${name}. Tags are not pushed by AEMU yet.`);
+    }],
+    ['Check out this commit', async () => {
+      if (!(await ask(`Look at the files as they were at "${commit.summary}"? You leave the branch until you pick one again in the Branch dropdown.`, 'Check out'))) return;
+      await api('gitCheckoutCommit', { repo: app.repo, sha: commit.sha });
+      await done('Checked out that commit. Pick a branch to go back.');
+    }],
+    ['Reset to this commit', async () => {
+      if (!(await ask(`Take back every commit after "${commit.summary}"? Their changes stay in your files as uncommitted changes. Only works for commits that are not on GitHub yet.`, 'Reset'))) return;
+      await api('gitReset', { repo: app.repo, sha: commit.sha });
+      await done('Reset. The later changes are now uncommitted.');
+    }, latest],
+    latest ? ['Change this commit\'s message', async () => {
+      const summary = await ask('New summary for the latest commit:', 'Change', { input: commit.summary });
+      if (!summary) return;
+      await api('gitAmend', { repo: app.repo, summary });
+      await done('Message changed.');
+    }, !commit.unpushed] : false,
+    latest ? ['Squash into the commit before it', async () => {
+      if (!(await ask('Combine the latest commit with the one before it into a single commit? Both must not be on GitHub yet.', 'Squash'))) return;
+      await api('gitSquash', { repo: app.repo });
+      await done('Squashed into one commit.');
+    }, !commit.unpushed || app.history.length < 2] : false,
+    null,
+    ['Copy commit ID', () => copyText(commit.sha, 'Commit ID')],
+    ['View on GitHub', () => openExternal(`${app.info.url}/commit/${commit.sha}`), !app.info || commit.unpushed]
+  ]);
+}
+
 function renderRuns() {
+  updateTray();
+  if (!$('menu').hidden && ($('menu').dataset.name || '').startsWith('builds-')) drawBuilds();
   const list = $('run-list');
   if (!app.repo) return fill(list, h('li', { class: 'muted plain' }, 'Pick a repository to see its runs.'));
-  if (!app.runs.length) return fill(list, h('li', { class: 'muted plain' }, 'No runs yet.'));
+  if (!app.runs.length) return fill(list, h('li', { class: 'muted plain' }, app.filter ? 'No runs of this action yet.' : 'No runs yet.'));
   fill(list,
     app.runs.map(run =>
       h('li', null,
-        h('div', { class: 'run-head', onclick: () => toggleRun(run) },
+        h('div', { class: 'run-head', onclick: () => toggleRun(run), oncontextmenu: event => runMenu(event, run) },
           dot(run),
           h('div', { class: 'run-title' },
             h('div', null, run.name),
             h('div', { class: 'muted' }, `${statusWord(run)} · ${run.workflow} · ${run.branch || ''} · ${ago(run.created)}`)
           ),
+          runButton(run),
+          liveFor(run.id)
+            ? h('button', { class: 'primary', onclick: event => { event.stopPropagation(); liveShow(liveFor(run.id)); } }, 'Open screen')
+            : null,
+          run.status !== 'completed'
+            ? h('button', {
+                title: 'Stops this run on GitHub so it stops using minutes.',
+                onclick: event => {
+                  event.stopPropagation();
+                  guard(event.target, () => cancelRun(run));
+                }
+              }, 'Cancel')
+            : null,
           h('a', { class: 'button', href: run.url, target: '_blank', rel: 'noopener', onclick: event => event.stopPropagation() }, 'GitHub')
         ),
         app.open.has(run.id) ? renderRunBody(run) : null
@@ -723,6 +1513,592 @@ function renderRuns() {
   );
 }
 
+const MARKS = { new: ['A', 'New file'], modified: ['M', 'Changed'], deleted: ['D', 'Deleted'], conflicted: ['!', 'Has conflicts'] };
+
+function localCopy() {
+  return app.local && app.local.local ? app.local : null;
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function mark(file) {
+  const [letter, title] = MARKS[file.status] || MARKS.modified;
+  return h('span', { class: 'mark ' + file.status, title }, letter);
+}
+
+function setTab(tab) {
+  app.tab = tab;
+  for (const name of ['sessions', 'schedule', 'repo']) {
+    $(`tab-${name}`).classList.toggle('on', tab === name);
+    $(`tab-${name}`).setAttribute('aria-selected', String(tab === name));
+    $(`${name}-view`).hidden = tab !== name;
+  }
+  if (tab === 'repo') return void loadLocal();
+  if (tab === 'schedule') scheduleShow();
+  if (app.info && !app.info.branches.includes(app.branch)) app.branch = null;
+  renderBranches();
+  renderInputs();
+}
+
+async function loadLocal() {
+  const full = app.repo;
+  if (!full) {
+    app.local = null;
+    renderRepo();
+    return;
+  }
+  try {
+    const local = await api('gitStatus', { repo: full });
+    if (app.repo !== full) return;
+    app.local = local;
+  } catch (error) {
+    if (app.repo !== full) return;
+    app.local = { local: false, error: error.message };
+  }
+  const local = localCopy();
+  if (app.tab === 'repo' && local && local.branch) app.branch = local.branch;
+  if (local && !local.files.some(file => file.path === app.sel)) app.sel = local.files[0] ? local.files[0].path : null;
+  renderBranches();
+  renderUnpushed();
+  renderRepo();
+  if (local && app.tab === 'repo' && app.sub === 'changes') showDiff();
+}
+
+function renderRepo() {
+  const local = localCopy();
+  $('repo-empty').hidden = !!local;
+  $('repo-body').hidden = !local;
+  if (!local) {
+    const waiting = app.repo && app.local === null;
+    $('repo-empty-text').textContent = !app.repo
+      ? 'Pick a repository above, or use Add to bring in a folder that is already on this PC.'
+      : waiting
+        ? 'Looking for this repository on this PC'
+        : (app.local && app.local.error) || `${app.repo} is not on this PC yet.`;
+    $('clone-here').hidden = !app.repo || waiting;
+    $('locate-here').hidden = !app.repo || waiting;
+    fill($('diff-head'));
+    fill($('diff'));
+    $('commit-files').hidden = true;
+    return;
+  }
+  const parts = [local.branch || 'No branch'];
+  if (!local.upstream) parts.push('not on GitHub yet');
+  else if (!local.ahead && !local.behind) parts.push('up to date');
+  if (local.upstream && local.ahead) parts.push(`${local.ahead} to push`);
+  if (local.behind) parts.push(`${local.behind} to pull`);
+  if (local.usingGit) parts.push('using installed Git');
+  $('sync-text').textContent = parts.join(' · ');
+  $('sync-text').title = local.path;
+  const act = !local.upstream ? 'push' : local.behind ? 'pull' : local.ahead ? 'push' : 'fetch';
+  const sync = $('sync-button');
+  sync.dataset.act = act;
+  sync.textContent = !local.upstream ? 'Publish branch' : local.behind ? `Pull ${local.behind}` : local.ahead ? `Push ${local.ahead}` : 'Fetch';
+  const note = $('merge-note');
+  note.hidden = !local.busy;
+  if (local.busy) {
+    note.textContent = local.conflicts.length
+      ? `Fix the conflicts in ${plural(local.conflicts.length, 'file')}, then commit to finish. Branch, then Abort the merge, cancels it.`
+      : 'A merge is waiting. Commit to finish it, or use Branch, then Abort the merge.';
+  }
+  $('sub-changes').textContent = `Changes${local.files.length ? ` (${local.files.length}${local.more ? '+' : ''})` : ''}`;
+  $('sub-changes').classList.toggle('on', app.sub === 'changes');
+  $('sub-history').classList.toggle('on', app.sub === 'history');
+  $('changes-pane').hidden = app.sub !== 'changes';
+  $('history-pane').hidden = app.sub !== 'history';
+  renderChanges();
+  renderHistory();
+  warnGit();
+}
+
+function renderChanges() {
+  const local = localCopy();
+  if (!local) return;
+  const files = local.files;
+  const names = new Set(files.map(file => file.path));
+  for (const path of [...app.unchecked]) if (!names.has(path)) app.unchecked.delete(path);
+  const picked = files.filter(file => !app.unchecked.has(file.path));
+  const all = $('check-all');
+  all.checked = files.length > 0 && picked.length === files.length;
+  all.indeterminate = picked.length > 0 && picked.length < files.length;
+  all.disabled = local.busy;
+  $('check-all-label').hidden = !files.length;
+  $('changes-count').textContent = `${picked.length} of ${plural(files.length, 'file')} ticked`;
+  fill($('change-list'), files.length
+    ? files.map(file =>
+        h('li', { class: file.path === app.sel ? 'selected' : '', onclick: () => pickFile(file.path), oncontextmenu: event => fileMenu(event, file) },
+          h('input', {
+            type: 'checkbox',
+            checked: local.busy || !app.unchecked.has(file.path),
+            disabled: local.busy,
+            'aria-label': `Include ${file.path}`,
+            onclick: event => {
+              event.stopPropagation();
+              if (event.target.checked) app.unchecked.delete(file.path);
+              else app.unchecked.add(file.path);
+              renderChanges();
+            }
+          }),
+          h('span', { class: 'path', title: file.path }, file.path),
+          mark(file),
+          h('button', {
+            class: 'tiny',
+            title: 'Discard changes',
+            'aria-label': `Discard changes to ${file.path}`,
+            onclick: event => {
+              event.stopPropagation();
+              guard(event.target, () => discard([file.path]));
+            }
+          }, '×')
+        ))
+    : h('li', { class: 'muted plain' }, 'No changes on this PC.'));
+  const can = files.length > 0 || local.busy;
+  $('commit-summary').hidden = !can;
+  $('commit-description').hidden = !can;
+  const commit = $('commit');
+  commit.hidden = !can;
+  commit.textContent = local.busy ? `Commit the merge to ${local.branch || 'this branch'}` : `Commit to ${local.branch || 'this branch'}`;
+  commit.disabled = !local.busy && !picked.length;
+  const last = local.last;
+  const fresh = !!(last && last.unpushed);
+  $('after-commit').hidden = !fresh;
+  if (fresh) {
+    $('last-commit').textContent = `Committed, not pushed: ${last.summary}`;
+    $('last-commit').title = last.summary;
+    $('push-now').textContent = local.upstream ? (local.ahead > 1 ? `Push ${local.ahead} commits` : 'Push') : 'Publish branch';
+    $('undo-commit').hidden = last.parents !== 1;
+  }
+}
+
+function pickFile(path) {
+  app.sel = path;
+  renderChanges();
+  showDiff();
+}
+
+function drawDiff(result) {
+  const box = $('diff');
+  if (result.binary && !result.lines.length) return fill(box, h('p', { class: 'muted' }, 'This is a binary file, so there is no text to compare.'));
+  if (!result.lines.length) return fill(box, h('p', { class: 'muted' }, 'No text changes to show.'));
+  const classes = { '+': 'add', '-': 'del', '@': 'hunk' };
+  fill(box,
+    result.lines.map(([kind, text]) => h('div', { class: 'line ' + (classes[kind] || '') }, kind === '@' ? text : kind + text)),
+    result.cut ? h('p', { class: 'muted' }, 'Only the first 4000 lines are shown.') : null
+  );
+  box.scrollTop = 0;
+}
+
+async function showDiff() {
+  const path = app.sel;
+  $('commit-files').hidden = true;
+  if (!path) {
+    fill($('diff-head'));
+    fill($('diff'), h('p', { class: 'muted' }, localCopy() && localCopy().files.length ? 'Pick a file to see its changes.' : 'Nothing has changed on this PC.'));
+    return;
+  }
+  fill($('diff-head'), h('strong', null, path));
+  try {
+    const result = await api('gitDiff', { repo: app.repo, path });
+    if (app.sel !== path || app.sub !== 'changes') return;
+    drawDiff(result);
+  } catch (error) {
+    fill($('diff'), h('p', { class: 'error' }, error.message));
+  }
+}
+
+async function loadHistory(more) {
+  const full = app.repo;
+  const result = await api('gitHistory', { repo: full, skip: more ? app.history.length : 0 });
+  if (app.repo !== full) return;
+  app.history = more ? app.history.concat(result.commits) : result.commits;
+  app.historyMore = result.more;
+  renderHistory();
+}
+
+function renderHistory() {
+  fill($('history-list'), app.history.length
+    ? app.history.map(commit =>
+        h('li', { class: commit.sha === app.commitSha ? 'selected' : '', onclick: () => guard(null, () => pickCommit(commit.sha)), oncontextmenu: event => commitMenu(event, commit) },
+          h('div', { class: 'stack' },
+            h('div', { class: 'path' }, commit.summary),
+            h('div', { class: 'muted' }, `${commit.author} · ${ago(commit.time * 1000)}${commit.unpushed ? ' · not pushed' : ''}`)
+          )
+        ))
+    : h('li', { class: 'muted plain' }, 'No commits yet.'));
+  $('history-more').hidden = !app.historyMore;
+}
+
+async function pickCommit(sha) {
+  app.commitSha = sha;
+  app.commit = null;
+  app.commitFile = null;
+  renderHistory();
+  fill($('diff-head'), h('span', { class: 'muted' }, 'Loading'));
+  fill($('diff'));
+  $('commit-files').hidden = true;
+  const detail = await api('gitCommitDiff', { repo: app.repo, sha });
+  if (app.commitSha !== sha) return;
+  app.commit = detail;
+  app.commitFile = detail.files[0] ? detail.files[0].path : null;
+  renderCommit();
+}
+
+function renderCommit() {
+  const detail = app.commit;
+  if (!detail) return;
+  fill($('diff-head'),
+    h('div', { class: 'stack' },
+      h('strong', null, detail.summary),
+      h('div', { class: 'muted' }, `${detail.author} · ${ago(detail.time * 1000)} · ${detail.sha.slice(0, 7)}`),
+      detail.body ? h('div', { class: 'body' }, detail.body) : null
+    ),
+    h('button', { disabled: detail.parents > 1, onclick: event => guard(event.target, () => revertCommit(detail)) }, 'Revert')
+  );
+  const list = $('commit-files');
+  list.hidden = false;
+  fill(list, detail.files.length
+    ? detail.files.map(file =>
+        h('li', { class: file.path === app.commitFile ? 'selected' : '', onclick: () => { app.commitFile = file.path; renderCommit(); } },
+          h('span', { class: 'path', title: file.path }, file.path),
+          mark(file)
+        ))
+    : h('li', { class: 'muted plain' }, 'This commit changed no files.'));
+  showCommitFile();
+}
+
+async function showCommitFile() {
+  const sha = app.commitSha;
+  const path = app.commitFile;
+  if (!path) return fill($('diff'));
+  try {
+    const result = await api('gitCommitDiff', { repo: app.repo, sha, path });
+    if (app.commitSha !== sha || app.commitFile !== path || app.sub !== 'history') return;
+    drawDiff(result);
+  } catch (error) {
+    fill($('diff'), h('p', { class: 'error' }, error.message));
+  }
+}
+
+function setSub(sub) {
+  app.sub = sub;
+  renderRepo();
+  if (sub === 'changes') return void showDiff();
+  fill($('diff-head'));
+  fill($('diff'), h('p', { class: 'muted' }, 'Pick a commit to see what it changed.'));
+  $('commit-files').hidden = true;
+  guard(null, async () => {
+    await loadHistory();
+    if (app.commitSha && app.history.some(commit => commit.sha === app.commitSha)) await pickCommit(app.commitSha);
+  });
+}
+
+async function afterGit(pushed) {
+  await loadLocal();
+  if (app.sub === 'history') await loadHistory().catch(() => {});
+  if (pushed && app.repo) {
+    app.specs.clear();
+    await reloadRepo().catch(() => {});
+    setTimeout(() => loadRuns().catch(() => {}), 3000);
+  }
+}
+
+function merged(result, done) {
+  if (result.result === 'conflicts') toast(`Conflicts in ${plural(result.files.length, 'file')}. Fix them, then commit to finish.`, true);
+  else if (result.result === 'current') toast('Already up to date.');
+  else toast(done);
+}
+
+async function doCommit() {
+  const local = localCopy();
+  if (!local) return;
+  const paths = local.files.filter(file => !app.unchecked.has(file.path)).map(file => file.path);
+  await api('gitCommit', { repo: app.repo, summary: $('commit-summary').value, description: $('commit-description').value, paths });
+  $('commit-summary').value = '';
+  $('commit-description').value = '';
+  toast('Committed on this PC. Push to send it to GitHub.');
+  await afterGit();
+}
+
+async function doPush() {
+  const local = localCopy();
+  if (!local) return;
+  const what = local.upstream ? `Push ${plural(local.ahead, 'commit')} on ${local.branch} to GitHub?` : `Publish ${local.branch} to GitHub?`;
+  if (!(await ask(what, local.upstream ? 'Push' : 'Publish'))) return;
+  await api('gitPush', { repo: app.repo });
+  toast(`Pushed ${local.branch} to GitHub.`);
+  await afterGit(true);
+}
+
+async function doUndo() {
+  const local = localCopy();
+  if (!local || !local.last) return;
+  if (!(await ask(`Undo the commit "${local.last.summary}"? Its changes stay on this PC as uncommitted changes.`, 'Undo'))) return;
+  const result = await api('gitUndo', { repo: app.repo });
+  if (!$('commit-summary').value) {
+    $('commit-summary').value = result.summary;
+    $('commit-description').value = result.description;
+  }
+  await afterGit();
+}
+
+async function doPull() {
+  merged(await api('gitPull', { repo: app.repo }), 'Pulled the latest from GitHub.');
+  await afterGit();
+}
+
+async function doFetch() {
+  await api('gitFetch', { repo: app.repo });
+  toast('Checked GitHub for new commits.');
+  await afterGit();
+}
+
+async function discard(paths) {
+  const what = paths.length === 1 ? paths[0] : plural(paths.length, 'file');
+  if (!(await ask(`Discard the changes to ${what}? This cannot be undone.`, 'Discard'))) return;
+  await api('gitDiscard', { repo: app.repo, paths });
+  await afterGit();
+}
+
+async function switchBranch(name) {
+  try {
+    try {
+      await api('gitCheckout', { repo: app.repo, name });
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      if (!(await ask(`Your uncommitted changes overlap with ${name}. Set them aside and switch? Repository, then Restore set-aside changes, brings them back.`, 'Set aside and switch'))) return;
+      await api('gitCheckout', { repo: app.repo, name, stash: true });
+    }
+    app.branch = name;
+    toast(`Switched to ${name}.`);
+  } finally {
+    await afterGit();
+  }
+}
+
+async function cloneRepo() {
+  if (!app.repo) return;
+  toast('Choose where to put it. Cloning a large repository can take a while.');
+  const result = await api('gitClone', { repo: app.repo });
+  if (!result.picked) return;
+  toast(`Cloned to ${result.path}.`);
+  await afterGit();
+}
+
+async function locate() {
+  const result = await api('gitLocate', {});
+  if (!result.picked) return;
+  const found = (app.repos || []).find(repo => repo.full.toLowerCase() === result.repo.toLowerCase());
+  if (!found) throw new Error(`That folder belongs to ${result.repo}, which is not in your repository list.`);
+  $('owner-filter').value = found.owner;
+  app.repo = found.full;
+  renderRepos();
+  setTab('repo');
+  await selectRepo(found.full);
+  toast(`Using ${result.path} for ${found.full}.`);
+}
+
+function otherBranches() {
+  const local = localCopy();
+  return local ? [...new Set([...local.locals, ...local.remotes])].filter(name => name !== local.branch).sort((a, b) => a.localeCompare(b)) : [];
+}
+
+async function newBranch() {
+  const local = localCopy();
+  const name = await ask(`Name the new branch. It starts from ${local.branch || 'the current commit'} and AEMU switches to it.`, 'Create branch', { input: '' });
+  if (!name) return;
+  await api('gitBranchNew', { repo: app.repo, name });
+  app.branch = name;
+  toast(`Created ${name}.`);
+  await afterGit();
+}
+
+async function renameBranch() {
+  const local = localCopy();
+  const note = local.upstream ? ' This renames it on this PC only. On GitHub the old name stays until you publish the new one.' : '';
+  const to = await ask(`New name for ${local.branch}.${note}`, 'Rename', { input: local.branch });
+  if (!to || to === local.branch) return;
+  await api('gitBranchRename', { repo: app.repo, name: local.branch, to });
+  app.branch = to;
+  await afterGit();
+}
+
+async function deleteBranch() {
+  const local = localCopy();
+  const options = local.locals.filter(name => name !== local.branch);
+  const name = await ask('Delete which branch from this PC? Commits that exist only on that branch are lost. The branch on GitHub is not touched.', 'Delete', { options });
+  if (!name) return;
+  await api('gitBranchDelete', { repo: app.repo, name });
+  toast(`Deleted ${name} from this PC.`);
+  await afterGit();
+}
+
+async function mergeBranch(given) {
+  const local = localCopy();
+  const from = given || (await ask(`Merge which branch into ${local.branch}?`, 'Merge', { options: otherBranches() }));
+  if (!from) return;
+  merged(await api('gitMerge', { repo: app.repo, from }), `Merged ${from} into ${local.branch}.`);
+  await afterGit();
+}
+
+async function compareBranch() {
+  const local = localCopy();
+  const other = await ask(`Compare ${local.branch} with which branch?`, 'Compare', { options: otherBranches() });
+  if (!other) return;
+  const result = await api('gitCompare', { repo: app.repo, with: other });
+  const lines = [`${local.branch} has ${plural(result.ahead, 'commit')} that ${other} does not have, and is missing ${plural(result.behind, 'commit')} from it.`];
+  if (!result.behind) return toast(lines[0]);
+  lines.push('', `Missing from ${local.branch}:`, ...result.incoming.map(summary => `• ${summary}`));
+  if (result.behind > result.incoming.length) lines.push(`and ${result.behind - result.incoming.length} more`);
+  if (await ask(lines.join('\n'), `Merge into ${local.branch}`)) await mergeBranch(other);
+}
+
+async function abortMerge() {
+  if (!(await ask('Abort the merge? Every uncommitted change on this PC is thrown away. This cannot be undone.', 'Abort the merge'))) return;
+  await api('gitAbort', { repo: app.repo });
+  await afterGit();
+}
+
+async function revertCommit(detail) {
+  if (!(await ask(`Revert "${detail.summary}"? This adds a new commit that undoes it.`, 'Revert'))) return;
+  const result = await api('gitRevert', { repo: app.repo, sha: detail.sha });
+  merged(result, 'Reverted. Push to send it to GitHub.');
+  await afterGit();
+}
+
+async function unstash() {
+  await api('gitUnstash', { repo: app.repo });
+  toast('Your set-aside changes are back.');
+  await afterGit();
+}
+
+async function forget() {
+  const local = localCopy();
+  if (!(await ask(`Stop using ${local.path} for ${app.repo}? The folder and its files stay on this PC.`, 'Stop using it'))) return;
+  await api('gitForget', { repo: app.repo });
+  await afterGit();
+}
+
+function showNewRepo() {
+  const owner = $('owner-filter').value;
+  $('new-repo-note').textContent = `It is created under ${owner || 'your account'}, with a starter README so actions can run right away.`;
+  $('new-repo').hidden = false;
+  $('new-repo-name').focus();
+}
+
+function warnGit() {
+  const local = localCopy();
+  if (app.tab !== 'repo' || !local || !local.needs.length || local.hasGit || !local.canGit || app.warned.has(app.repo)) return;
+  app.warned.add(app.repo);
+  const words = { lfs: 'large file storage (Git LFS)', hooks: 'commit hooks', ssh: 'an SSH connection to GitHub' };
+  const list = local.needs.map(need => words[need] || need).join(' and ');
+  ask(`This repository uses ${list}. The git built into AEMU cannot do that. Install Git and AEMU uses it for this repository automatically.`, 'Get Git').then(yes => {
+    if (yes) openExternal('https://git-scm.com/downloads');
+  });
+}
+
+function menuItems(name) {
+  const local = localCopy();
+  const repo = app.repo;
+  const folder = /mac/i.test(navigator.platform) ? 'Show in Finder' : /win/i.test(navigator.platform) ? 'Show in Explorer' : 'Show in file manager';
+  if (name === 'add') {
+    return [
+      ['New repository', showNewRepo],
+      ['Add a folder already on this PC', locate],
+      ['Clone this repository', cloneRepo, !repo || !!local]
+    ];
+  }
+  if (name === 'repository') {
+    return [
+      ['Push', doPush, !local],
+      ['Pull', doPull, !local || !local.upstream],
+      ['Fetch', doFetch, !local],
+      null,
+      ['View on GitHub', () => openExternal(`https://github.com/${repo}${app.branch ? `/tree/${app.branch}` : ''}`), !repo],
+      [folder, () => api('gitOpen', { repo, what: 'folder' }), !local],
+      ['Open in Visual Studio Code', () => api('gitOpen', { repo, what: 'editor' }), !local],
+      ['Open in terminal', () => api('gitOpen', { repo, what: 'terminal' }), !local],
+      null,
+      ['Restore set-aside changes', unstash, !local || !local.stashes],
+      ['Stop using this folder', forget, !local]
+    ];
+  }
+  return [
+    ['New branch', newBranch, !local || !local.last],
+    ['Rename this branch', renameBranch, !local || !local.branch],
+    ['Delete a branch', deleteBranch, !local || local.locals.length < 2],
+    null,
+    ['Compare with another branch', compareBranch, !local || !otherBranches().length],
+    ['Merge another branch into this one', () => mergeBranch(), !local || !otherBranches().length],
+    ['Publish this branch', doPush, !local || local.upstream],
+    null,
+    ['Discard all changes', () => discard(local.files.map(file => file.path)), !local || !local.files.length || local.busy],
+    ['Abort the merge', abortMerge, !local || !local.busy]
+  ];
+}
+
+function closeMenu() {
+  $('menu').hidden = true;
+  $('menu').classList.remove('builds');
+  $('menu').dataset.name = '';
+  document.querySelectorAll('.menubar button').forEach(button => button.setAttribute('aria-expanded', 'false'));
+}
+
+function openMenu(button) {
+  const menu = $('menu');
+  if (!menu.hidden && menu.dataset.name === button.dataset.menu) return closeMenu();
+  closeMenu();
+  menu.dataset.name = button.dataset.menu;
+  fill(menu, menuItems(button.dataset.menu).map(item =>
+    item
+      ? h('button', { role: 'menuitem', disabled: !!item[2], onclick: () => { closeMenu(); guard(null, item[1]); } }, item[0])
+      : h('hr')
+  ));
+  const box = button.getBoundingClientRect();
+  menu.style.left = `${box.left}px`;
+  menu.style.top = `${box.bottom + 4}px`;
+  menu.hidden = false;
+  button.setAttribute('aria-expanded', 'true');
+  const first = menu.querySelector('button:not(:disabled)');
+  if (first) first.focus();
+}
+
+document.querySelectorAll('.menubar button').forEach(button => {
+  button.setAttribute('aria-haspopup', 'menu');
+  button.addEventListener('click', event => {
+    event.stopPropagation();
+    openMenu(button);
+  });
+});
+$('menu').setAttribute('role', 'menu');
+document.addEventListener('click', event => {
+  if (!$('menu').hidden && !event.target.closest('#menu')) closeMenu();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('menu').hidden) closeMenu();
+});
+$('tab-sessions').addEventListener('click', () => setTab('sessions'));
+$('tab-repo').addEventListener('click', () => setTab('repo'));
+$('tab-schedule').addEventListener('click', () => setTab('schedule'));
+$('sub-changes').addEventListener('click', () => setSub('changes'));
+$('sub-history').addEventListener('click', () => setSub('history'));
+$('history-more').addEventListener('click', event => guard(event.target, () => loadHistory(true)));
+$('clone-here').addEventListener('click', event => guard(event.target, cloneRepo));
+$('locate-here').addEventListener('click', event => guard(event.target, locate));
+$('check-all').addEventListener('change', event => {
+  const local = localCopy();
+  if (!local) return;
+  app.unchecked = new Set(event.target.checked ? [] : local.files.map(file => file.path));
+  renderChanges();
+});
+$('commit').addEventListener('click', event => guard(event.target, doCommit).then(renderChanges));
+$('push-now').addEventListener('click', event => guard(event.target, doPush).then(renderChanges));
+$('undo-commit').addEventListener('click', event => guard(event.target, doUndo).then(renderChanges));
+$('sync-button').addEventListener('click', event =>
+  guard(event.target, () => ({ push: doPush, pull: doPull, fetch: doFetch }[event.target.dataset.act] || doFetch)())
+);
+
 document.addEventListener('click', event => {
   const link = event.target.closest && event.target.closest('a[target="_blank"]');
   if (!link || !tauri) return;
@@ -730,7 +2106,18 @@ document.addEventListener('click', event => {
   openExternal(link.href);
 }, true);
 
-$('login-main').addEventListener('click', event =>
+async function loginWeb() {
+  const result = await api('loginWeb');
+  app.webUrl = result.url;
+  openExternal(result.url);
+  await refreshState();
+}
+
+$('login-main').addEventListener('click', event => guard(event.target, loginWeb));
+$('web-again').addEventListener('click', () => app.webUrl ? openExternal(app.webUrl) : guard(null, loginWeb));
+$('web-cancel').addEventListener('click', event => guard(event.target, async () => { await api('logout'); await refreshState(); }));
+$('web-code').addEventListener('click', () => $('login-code').click());
+$('login-code').addEventListener('click', event =>
   guard(event.target, async () => {
     await api('loginDevice', {});
     await refreshState();
@@ -744,13 +2131,7 @@ $('login-main').addEventListener('click', event =>
   })
 );
 $('copy-code').addEventListener('click', async () => toast((await copyCode()) ? 'Code copied.' : 'Could not copy. Type the code instead.'));
-$('new-repo-toggle').addEventListener('click', () => {
-  const box = $('new-repo');
-  box.hidden = !box.hidden;
-  const owner = $('owner-filter').value;
-  $('new-repo-note').textContent = `It is created under ${owner || 'your account'}, with a starter README so actions can run right away.`;
-  if (!box.hidden) $('new-repo-name').focus();
-});
+$('new-repo-cancel').addEventListener('click', () => ($('new-repo').hidden = true));
 $('new-repo-create').addEventListener('click', event =>
   guard(event.target, async () => {
     const owner = $('owner-filter').value;
@@ -765,38 +2146,7 @@ $('new-repo-create').addEventListener('click', event =>
     app.repo = made.full;
     renderRepos();
     await selectRepo(made.full);
-  })
-);
-$('pick-folder').addEventListener('click', event =>
-  guard(event.target, async () => {
-    const result = await api('pickFolder');
-    if (!result.picked) return;
-    app.folder = result;
-    const note = $('folder-note');
-    const left = result.skipped.length ? ` ${result.skipped.length} left out for being over 40 MB.` : '';
-    note.textContent = `${result.path}: ${result.files} files, ${size(result.bytes)}.${left}`;
-    note.hidden = false;
-    $('push').disabled = false;
-  })
-);
-$('push').addEventListener('click', event =>
-  guard(event.target, async () => {
-    if (!app.folder) return;
-    const branch = $('branch').value;
-    const prune = $('push-prune').checked;
-    const warn = prune ? ' Files on GitHub that are not in the folder will be deleted.' : ' Files on GitHub that are not in the folder stay as they are.';
-    if (!(await ask(`Upload ${app.folder.path} to ${branch} of ${app.repo}?${warn}`, 'Upload'))) return;
-    event.target.textContent = 'Uploading';
-    try {
-      const result = await api('push', { repo: app.repo, ref: branch, message: $('push-message').value, prune });
-      if (!result.changed && !result.deleted) toast('Nothing to upload: GitHub already has these files.');
-      else toast(`Uploaded ${result.changed} new or changed files${result.deleted ? `, deleted ${result.deleted}` : ''}.`);
-      app.specs.clear();
-      await reloadRepo();
-      setTimeout(() => loadRuns().catch(() => {}), 3000);
-    } finally {
-      event.target.textContent = 'Upload';
-    }
+    if (await ask(`Clone ${made.full} to this PC now?`, 'Clone')) await cloneRepo();
   })
 );
 $('login-device').addEventListener('click', event =>
@@ -834,8 +2184,12 @@ $('login-token').addEventListener('click', event =>
     await refreshState();
   })
 );
-$('owner-filter').addEventListener('change', () => { clearRepo(); renderRepos(); });
-$('repo-select').addEventListener('change', event => (event.target.value ? selectRepo(event.target.value) : clearRepo()));
+$('owner-filter').addEventListener('change', () => { clearRepo(); renderRepos(); remember(); loadMinutes(); });
+$('repo-select').addEventListener('change', event => {
+  if (event.target.value) selectRepo(event.target.value);
+  else clearRepo();
+  remember();
+});
 $('reload-repos').addEventListener('click', event => guard(event.target, async () => { clearRepo(); await loadRepos(); }));
 $('org-connect').addEventListener('click', () => {
   const url = $('org-add').value;
@@ -844,17 +2198,47 @@ $('org-connect').addEventListener('click', () => {
   openExternal(url);
 });
 window.addEventListener('focus', () => {
-  if (!app.connecting || !app.state || !app.state.signedIn) return;
+  if (!app.state || !app.state.signedIn) return;
+  if (app.tab === 'repo' && app.local && app.local.local) loadLocal();
+  if (!app.connecting) return;
   app.connecting = false;
   loadRepos().catch(() => {});
 });
 $('platform').addEventListener('change', renderVersions);
+$('platform').addEventListener('change', () => renderInputs());
 $('version').addEventListener('change', renderDevices);
 $('workflow').addEventListener('change', renderInputs);
-$('branch').addEventListener('change', renderInputs);
+$('branch').addEventListener('change', event => {
+  const name = event.target.value;
+  const local = app.local && app.local.local ? app.local : null;
+  if (app.tab === 'repo' && local && local.branch !== name) return void guard(event.target, () => switchBranch(name));
+  app.branch = name;
+  remember();
+  renderInputs();
+});
+$('run-filter').addEventListener('change', event => {
+  app.filter = event.target.value;
+  app.runs = [];
+  renderRuns();
+  loadRuns().catch(error => toast(error.message, true));
+});
 $('template-artifacts').addEventListener('change', renderInputs);
-document.querySelectorAll('input[name="mode"]').forEach(radio => radio.addEventListener('change', renderInputs));
+$('live-on').checked = localStorage.getItem('aemu-live') !== '0';
+$('fps').value = localStorage.getItem('aemu-fps') || '10';
+$('quality').value = localStorage.getItem('aemu-quality') || '720';
+$('fps').addEventListener('change', event => { localStorage.setItem('aemu-fps', event.target.value); renderInputs(); });
+$('quality').addEventListener('change', event => { localStorage.setItem('aemu-quality', event.target.value); renderInputs(); });
+$('headless-on').checked = localStorage.getItem('aemu-headless') === '1';
+$('headless-on').addEventListener('change', event => { localStorage.setItem('aemu-headless', event.target.checked ? '1' : '0'); renderInputs(); });
+$('shots-on').checked = localStorage.getItem('aemu-shots') !== '0';
+$('shots-every').value = localStorage.getItem('aemu-shots-every') || '5';
+$('shots-on').addEventListener('change', event => { localStorage.setItem('aemu-shots', event.target.checked ? '1' : '0'); renderInputs(); });
+$('shots-every').addEventListener('change', event => localStorage.setItem('aemu-shots-every', event.target.value));
+$('live-on').addEventListener('change', event => { localStorage.setItem('aemu-live', event.target.checked ? '1' : '0'); renderInputs(); });
 $('start').addEventListener('click', event => start(event.target));
+$('template-runner').addEventListener('change', renderCost);
+$('auto-download').checked = localStorage.getItem('aemu-auto-download') === '1';
+$('auto-download').addEventListener('change', event => localStorage.setItem('aemu-auto-download', event.target.checked ? '1' : '0'));
 $('refresh-runs').addEventListener('click', event => guard(event.target, loadRuns));
 $('open-downloads').addEventListener('click', event => guard(event.target, () => api('reveal', {})));
 
@@ -874,12 +2258,18 @@ drop.addEventListener('drop', event => {
   takeFiles([...event.dataTransfer.files]);
 });
 
+let ticks = 0;
 setInterval(() => {
-  if (document.hidden || !app.repo) return;
+  if (!app.repo || !app.state || !app.state.signedIn) return;
+  ticks += 1;
   const active = app.runs.some(run => run.status !== 'completed');
-  if (active || Date.now() < app.watchUntil) loadRuns().catch(() => {});
+  if (active || Date.now() < app.watchUntil || ticks % 8 === 0) loadRuns().catch(() => {});
+  if (ticks % 40 === 0) loadMinutes();
+  if (ticks % 450 === 0) loadPrices();
 }, 8000);
 
 renderPlatforms();
+renderSession();
+renderRepo();
 refreshState().catch(error => toast(error.message, true));
 renderRuns();
