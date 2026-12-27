@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="aemu-key" content="__KEY__">
+<title>AEMU</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">AEMU<span>Action Execution and Monitoring Utility</span></div>
+  <div id="account"></div>
+</header>
+
+<section id="signin" class="card" hidden>
+  <h2>Sign in to GitHub</h2>
+  <div id="signin-code" hidden>
+    <p id="code-note">Enter this code on GitHub to finish signing in:</p>
+    <div class="code" id="user-code"></div>
+    <div class="row">
+      <a id="verify-link" target="_blank" rel="noopener" class="button primary">Open GitHub</a>
+      <button id="copy-code">Copy code</button>
+      <button id="cancel-device">Cancel</button>
+    </div>
+    <p class="muted">This window continues by itself once you approve.</p>
+  </div>
+  <div id="signin-form">
+    <p class="muted">Sign in each time you open AEMU. It can use every repository and organization your GitHub account can.</p>
+    <button id="login-main" class="primary big">Sign in with GitHub</button>
+    <details id="setup-block">
+      <summary>Advanced: limit AEMU to selected repositories</summary>
+      <p>Instead of the normal sign-in, AEMU can connect through a GitHub App of your own that only reaches the repositories you choose.</p>
+      <p id="app-note" class="muted"></p>
+      <button id="login-app">Sign in with your GitHub App</button>
+      <p id="pending-note" class="muted" hidden>Finish the steps in your browser. This window continues by itself.</p>
+      <div class="divider">first-time setup</div>
+      <ol class="steps-list">
+        <li>Create the app (one click, already filled in)</li>
+        <li>Choose which repositories it may use</li>
+        <li>Approve the sign-in</li>
+      </ol>
+      <label>Organization (leave empty to use your own account)
+        <input id="org" autocomplete="off" spellcheck="false">
+      </label>
+      <button id="connect">Set up with GitHub</button>
+    </details>
+    <details>
+      <summary>Developer sign-in</summary>
+      <label>Existing GitHub App client ID
+        <input id="client-id" placeholder="Iv23li..." autocomplete="off" spellcheck="false">
+      </label>
+      <p class="muted">For a GitHub App that has "Enable Device Flow" ticked.</p>
+      <button id="login-device">Sign in with a device code</button>
+      <div class="divider">or</div>
+      <label>Access token
+        <input id="token" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false">
+      </label>
+      <p class="muted">A fine-grained token limited to chosen repositories, with Contents, Actions and Workflows set to read and write.</p>
+      <button id="login-token">Sign in with token</button>
+    </details>
+  </div>
+  <p id="signin-error" class="error" hidden></p>
+</section>
+
+<main id="work" hidden>
+  <section class="card" id="session-panel">
+    <h2>Session</h2>
+    <label>Organization
+      <select id="owner-filter"></select>
+    </label>
+    <label>Repository
+      <select id="repo-select"></select>
+    </label>
+    <div class="row">
+      <a id="manage-repos" class="muted" target="_blank" rel="noopener" hidden>Choose which repositories AEMU can use</a>
+      <button id="reload-repos" class="quiet">Reload list</button>
+      <button id="new-repo-toggle" class="quiet">New repository</button>
+    </div>
+    <div id="new-repo" hidden>
+      <label>New repository name
+        <input id="new-repo-name" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="check"><input id="new-repo-private" type="checkbox" checked> Private</label>
+      <p id="new-repo-note" class="muted"></p>
+      <button id="new-repo-create" class="primary">Create repository</button>
+    </div>
+    <div id="add-org" hidden>
+      <label>Add an organization
+        <select id="org-add"></select>
+      </label>
+      <button id="org-connect">Connect on GitHub</button>
+      <p class="muted">GitHub asks an owner of the organization to approve. The list here updates when you come back.</p>
+    </div>
+    <p id="repo-error" class="error" hidden></p>
+    <div id="platform-block">
+      <div class="pair">
+        <label>Platform
+          <select id="platform"></select>
+        </label>
+        <label>Version
+          <select id="version"></select>
+        </label>
+      </div>
+      <label id="device-label">Device
+        <select id="device"></select>
+      </label>
+      <p id="machine-note" class="muted"></p>
+    </div>
+    <div id="session-body" hidden>
+      <div id="repo-title"></div>
+
+      <label>Action
+        <select id="workflow"></select>
+      </label>
+      <label id="branch-label">Branch
+        <select id="branch"></select>
+      </label>
+
+      <p id="install-note" class="note" hidden>AEMU adds one file to this repository the first time you start: <code>.github/workflows/aemu-session.yml</code>. It tells GitHub how to run the session.</p>
+
+      <div id="session-inputs" hidden>
+        <fieldset>
+          <legend>Mode</legend>
+          <label class="check"><input type="radio" name="mode" value="stream" checked> Capture the screen</label>
+          <label class="check"><input type="radio" name="mode" value="headless"> Headless (script and logs only)</label>
+        </fieldset>
+        <label>Capture time (minutes)
+          <input id="minutes" type="number" min="1" max="30" value="1">
+        </label>
+        <div id="drop" tabindex="0">
+          <strong>Drop files here</strong>
+          <span>A .sh or .ps1 script runs on the machine. A .yml action gets added to the repository.</span>
+        </div>
+        <div id="script-chip" class="chip" hidden></div>
+      </div>
+
+      <div id="workflow-inputs" hidden></div>
+
+      <div id="new-template" hidden>
+        <label>Name
+          <input id="template-name" placeholder="Build and test" spellcheck="false">
+        </label>
+        <label>Machine
+          <select id="template-runner"></select>
+        </label>
+        <label>Commands to run
+          <textarea id="template-commands" rows="6" spellcheck="false" placeholder="echo hello"></textarea>
+        </label>
+        <label class="check"><input id="template-artifacts" type="checkbox"> Save a folder as a build</label>
+        <label id="template-path-label" hidden>Folder to save
+          <input id="template-path" placeholder="build/output" spellcheck="false">
+        </label>
+      </div>
+
+      <div id="new-code" hidden>
+        <label>File name
+          <input id="code-name" placeholder="my-action.yml" spellcheck="false">
+        </label>
+        <label>Action code
+          <textarea id="code-text" rows="14" spellcheck="false"></textarea>
+        </label>
+      </div>
+
+      <button id="start" class="primary big">Start</button>
+      <p id="session-message" class="muted"></p>
+
+      <details id="upload-block">
+        <summary>Upload code to this repository</summary>
+        <p class="muted">Sends a folder from this PC as one commit to the branch chosen above. Files listed in .gitignore are left out.</p>
+        <button id="pick-folder">Choose folder</button>
+        <p id="folder-note" class="muted" hidden></p>
+        <label>Commit message
+          <input id="push-message" value="Update from AEMU" spellcheck="false">
+        </label>
+        <label class="check"><input id="push-prune" type="checkbox"> Also delete files on GitHub that are not in the folder</label>
+        <button id="push" class="primary" disabled>Upload</button>
+      </details>
+    </div>
+  </section>
+
+  <section class="card" id="runs-panel">
+    <div class="row spread">
+      <h2>Runs and builds</h2>
+      <div class="row">
+        <button id="open-downloads">Downloads folder</button>
+        <button id="refresh-runs">Refresh</button>
+      </div>
+    </div>
+    <ul id="run-list"></ul>
+  </section>
+</main>
+
+<dialog id="ask">
+  <p id="ask-text"></p>
+  <div class="row end">
+    <button id="ask-no">Cancel</button>
+    <button id="ask-yes" class="primary">Continue</button>
+  </div>
+</dialog>
+
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
