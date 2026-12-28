@@ -30,10 +30,10 @@ function keyText(key) {
 function secretNote(found, where) {
   const line = `AEMU_SECRET_HASH=${found.hash}`;
   return h('div', { class: 'note secret-note' },
-    h('p', null, h('strong', null, 'The secret'), ' stays with AEMU. Keep it safe: anyone who has it and can reach the runner can pair with it.'),
-    h('p', null, h('code', null, found.secret), ' ', h('button', { class: 'quiet', onclick: () => copyText(found.secret, 'Secret') }, 'Copy secret')),
-    h('p', null, h('strong', null, 'The hash'), ` goes ${where}. It cannot be turned back into the secret.`),
-    h('p', null, h('code', null, line), ' ', h('button', { class: 'quiet', onclick: () => copyText(line, 'Line') }, 'Copy line'))
+    h('p', null, h('strong', null, '1. Put this on the runner'), ` (${where}). This is the hash. It is safe there: it cannot be turned back into the secret.`),
+    h('p', null, h('code', null, line), ' ', h('button', { class: 'quiet', onclick: () => copyText(line, 'Line') }, 'Copy line'), ' ', h('button', { class: 'quiet', onclick: () => copyText(found.hash, 'Hash') }, 'Copy only the value')),
+    h('p', null, h('strong', null, '2. This stays in AEMU'), '. This is the secret. Never put it on the runner. You only need it again to pair another computer.'),
+    h('p', null, h('code', null, found.secret), ' ', h('button', { class: 'quiet', onclick: () => copyText(found.secret, 'Secret') }, 'Copy secret'))
   );
 }
 
@@ -202,12 +202,28 @@ function runnerForm() {
   const codeLabel = h('span', null);
   const help = h('p', { class: 'muted' });
   const made = h('div', null);
-  const problem = h('p', { class: 'error', role: 'alert', hidden: true });
+  const where = 'in its .env file, or in its Environment Variables on Coolify';
+  const showMade = (found, kept) => {
+    fill(made,
+      kept ? h('p', { class: 'muted' }, 'AEMU kept the secret you generated earlier, because no runner has been paired with it yet. ', h('button', { class: 'quiet', onclick: () => { code.value = found.secret; } }, 'Use this secret')) : null,
+      secretNote(found, where),
+      h('p', { class: 'muted' }, 'Add the line from step 1 to the runner, start or restart it, then click Pair. You can close this and come back: AEMU keeps the secret until a runner is paired with it.')
+    );
+  };
   const generate = h('button', { onclick: click => guard(click.target, async () => {
+    if (kept.secret && !(await ask('AEMU is still keeping a secret you generated earlier that no runner is paired with yet. Replace it with a new one? The old hash on the runner will stop matching.', 'Make a new one'))) return;
     const found = await api('runnerSecret');
+    kept.secret = found.secret;
     code.value = found.secret;
-    fill(made, secretNote(found, 'in the runner\'s .env file, or in its Environment Variables on Coolify'), h('p', { class: 'muted' }, 'Add that line to the runner, start or restart it, then click Pair.'));
+    showMade(found, false);
   }) }, 'Generate');
+  const kept = { secret: '' };
+  api('runnerSecretPending').then(found => {
+    if (!found.secret || how.value !== 'secret') return;
+    kept.secret = found.secret;
+    if (!code.value) code.value = found.secret;
+    showMade(found, true);
+  }).catch(() => {});
   const sync = () => {
     const mode = how.value;
     codeLabel.textContent = mode === 'secret' ? 'Secret' : mode === 'key' ? 'Device key' : 'Pairing code';
@@ -216,12 +232,12 @@ function runnerForm() {
     generate.hidden = mode !== 'secret';
     made.hidden = mode !== 'secret';
     help.textContent = mode === 'secret'
-      ? 'You choose the secret, the runner only ever gets its hash. Click Generate for a new runner, or paste the secret you already made for this one.'
+      ? 'Click Generate for a new runner. It makes two values: a hash that goes on the runner, and a secret that stays here. To pair with a runner that already has its hash, paste the secret that was made with it. Do not paste the hash here.'
       : mode === 'key'
         ? 'On an AEMU that is already paired with the runner, open Settings, Runners, and click Add a device. It shows a key that works once.'
         : 'A runner with no secret set prints a pairing code in its log when it starts. It works once and for 30 minutes.';
   };
-  how.onchange = () => { code.value = ''; fill(made); sync(); };
+  how.onchange = () => { code.value = how.value === 'secret' ? kept.secret : ''; sync(); };
   sync();
   return h('section', { class: 'card runner-node' },
     h('div', { class: 'runner-head' }, h('strong', null, 'New runner')),
@@ -233,30 +249,108 @@ function runnerForm() {
     h('label', null, codeLabel, h('div', { class: 'row secret-row' }, code, generate)),
     help,
     made,
-    problem,
     h('div', { class: 'row' },
-      h('button', { class: 'primary', onclick: click => guard(click.target, async () => {
-        fill(problem, 'Pairing...');
-        problem.className = 'muted';
-        problem.hidden = false;
-        let paired;
-        try {
-          paired = await api('runnerPair', { name: name.value.trim(), url: address.value.trim(), how: how.value, code: code.value.trim() });
-        } catch (error) {
-          fill(problem, error.message);
-          problem.className = 'error';
-          return;
-        }
+      h('button', { class: 'primary', onclick: () => runnerPairing(() => ({ name: name.value.trim(), url: address.value.trim(), how: how.value, code: code.value.trim() })) }, 'Pair'),
+      h('button', { onclick: () => { runnerPage.adding = false; drawRunners(); } }, 'Cancel')
+    )
+  );
+}
+
+function runnerPairing(read) {
+  let given = read();
+  let what = '';
+  const steps = [
+    { label: 'Check the address', state: 'wait', text: '' },
+    { label: 'Reach the runner', state: 'wait', text: '' },
+    { label: 'Send the secret', state: 'wait', text: '' },
+    { label: 'Save the pairing on this computer', state: 'wait', text: '' }
+  ];
+  const run = { cancelled: false, busy: false, done: false, failed: '' };
+  const root = h('div', { class: 'modal runner-dialog pairing' });
+  const marks = { wait: '·', busy: '…', ok: '✓', bad: '✕' };
+  const words = { wait: 'Waiting', busy: 'Working', ok: 'Done', bad: 'Failed' };
+  const close = () => { run.cancelled = !run.done; root.remove(); };
+  const draw = () => fill(root, h('div', { class: 'panel', role: 'dialog', 'aria-label': 'Pairing with the runner' },
+    h('div', { class: 'spread' },
+      h('h2', null, run.done ? 'Paired' : run.failed ? 'Pairing failed' : 'Pairing with the runner'),
+      h('button', { class: 'quiet pairing-x', 'aria-label': run.busy ? 'Cancel pairing' : 'Close', title: run.busy ? 'Cancel pairing' : 'Close', onclick: close }, '✕')
+    ),
+    h('ul', { class: 'history pairing-steps', role: 'status' }, steps.map(step => h('li', { class: `pairing-${step.state}` },
+      h('div', { class: 'spread' },
+        h('span', null, h('span', { class: 'pairing-mark', 'aria-hidden': 'true' }, marks[step.state]), ' ', h('strong', null, step.label)),
+        h('span', { class: step.state === 'ok' ? 'good' : step.state === 'bad' ? 'bad' : 'muted' }, words[step.state])
+      ),
+      step.text ? h('div', { class: step.state === 'bad' ? 'error' : 'muted' }, step.text) : null
+    ))),
+    run.failed ? h('p', { class: 'error', role: 'alert' }, run.failed) : null,
+    run.done ? h('p', { class: 'good' }, run.done) : null,
+    h('div', { class: 'row end' },
+      run.failed ? h('button', { class: 'primary', onclick: start }, 'Retry') : null,
+      run.busy ? h('button', { onclick: close }, 'Cancel') : h('button', { class: run.done ? 'primary' : '', onclick: close }, 'Close')
+    )
+  ));
+  const step = async (index, work) => {
+    steps[index].state = 'busy';
+    steps[index].text = '';
+    draw();
+    try {
+      steps[index].text = (await work()) || '';
+      steps[index].state = 'ok';
+    } catch (error) {
+      steps[index].state = 'bad';
+      throw error;
+    } finally {
+      draw();
+    }
+    if (run.cancelled) throw new Error('cancelled');
+  };
+  async function start() {
+    given = read();
+    what = given.how === 'secret' ? 'secret' : given.how === 'key' ? 'device key' : 'pairing code';
+    steps[2].label = `Send the ${what}`;
+    for (const each of steps) { each.state = 'wait'; each.text = ''; }
+    run.failed = '';
+    run.busy = true;
+    draw();
+    let paired = null;
+    try {
+      let url = given.url;
+      await step(0, async () => {
+        if (!given.code) throw new Error(`Enter the ${what} first.`);
+        url = (await api('runnerAddress', { url: given.url })).url;
+        return url;
+      });
+      await step(1, async () => {
+        const found = await api('runnerProbe', { url });
+        const about = found.about;
+        if (given.how === 'code' && about.pairing === 'secret') throw new Error('This runner has a secret set, so it does not use a pairing code. Choose "The runner\'s secret" or "A device key".');
+        if (given.how === 'secret' && about.pairing !== 'secret') throw new Error('The runner answered, but it has no secret set. Put the AEMU_SECRET_HASH line on the runner and restart it, or pair with the code from its log.');
+        return `"${about.name}" answered · version ${about.version} · ${about.devices} device${about.devices === 1 ? '' : 's'} paired · pairs by ${about.pairing === 'secret' ? 'secret' : 'log code'}`;
+      });
+      await step(2, async () => {
+        paired = await api('runnerPair', { ...given, url });
+        return `The runner accepted the ${what}.`;
+      }).catch(async error => {
+        if (paired && run.cancelled) await api('runnerDelete', { id: paired.id }).catch(() => {});
+        throw error;
+      });
+      await step(3, async () => {
         runnerPage.adding = false;
         runnerPage.list = await api('runnerList');
         await runnerAbout(paired);
         runnersChanged();
         drawRunners();
-        toast(`Paired with ${paired.name}.`);
-      }) }, 'Pair'),
-      h('button', { onclick: () => { runnerPage.adding = false; drawRunners(); } }, 'Cancel')
-    )
-  );
+        return paired.owner === false ? 'Saved. This computer can use the runner.' : 'Saved. This computer can use and manage the runner.';
+      });
+      run.done = `Paired with ${paired.name}. Next, click "Sign the runner in to GitHub" on its card if it is not signed in yet.`;
+    } catch (error) {
+      if (error.message !== 'cancelled') run.failed = error.message;
+    }
+    run.busy = false;
+    if (root.isConnected) draw();
+  }
+  document.body.append(root);
+  start();
 }
 
 function runnerDeviceCard() {

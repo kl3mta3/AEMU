@@ -245,6 +245,9 @@ On a runner, script events run on the server, repository events use the runner's
 | `AEMU_PAIR_CODE` | Only used when no secret is set: your own pairing code, at least 8 letters or numbers |
 | `AEMU_GITHUB_TOKEN` | Sign in with a GitHub token instead of the code from AEMU |
 | `AEMU_VAULT_KEY` | 64 hex characters used to encrypt the runner's stored secrets; without it the runner makes its own key file in its data folder |
+| `AEMU_PAIR_LIMITS` | Set to `off` to turn the pairing rate limit and address blocking off completely. For testing only; the runner prints a warning when it starts |
+| `AEMU_PAIR_TRIES_PER_MINUTE` | Pairing tries each address gets a minute (default 5). Raise it while testing |
+| `AEMU_PAIR_WRONG_TRIES` | Wrong tries before an address is blocked (default 10). Raise it while testing |
 | `AEMU_PROXIES` | How many proxies sit in front of the runner (default 1, which fits Coolify); see the runner's README |
 | `AEMU_EXTRA_CA` | Path to an extra certificate to trust, for networks that inspect HTTPS |
 
