@@ -5,7 +5,10 @@
     "private": true,
     "scripts": {
         "start": "tauri dev",
+        "prebuild": "node scripts/sync-runner.mjs",
         "build": "tauri build",
+        "sync-runner": "node scripts/sync-runner.mjs",
+        "check-runner": "node scripts/sync-runner.mjs --check",
         "tauri": "tauri"
     },
     "devDependencies": {

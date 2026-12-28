@@ -192,22 +192,38 @@ AEMU runs everything on your computer. A **runner** is optional: an always-on co
 
 **Start a runner**
 
-From the AEMU folder, with Docker installed:
+The runner lives in the `runner` folder, which stands on its own: it has everything needed to build it, so it can be its own repository. Its own README has the steps for Coolify and for plain Docker, and suggested PC or VPS specs (in short: 2 cores, 2 GB of memory and 20 GB of disk is comfortable; it idles at about 14 MB). In short, from inside that folder, with Docker installed:
 
 ```
-docker compose -f runner/docker-compose.yml up -d --build
-docker compose -f runner/docker-compose.yml logs
+docker compose up -d --build
+docker compose logs
 ```
 
-The log shows a pairing code, such as `ABCD-1234`. It works once and for 30 minutes; restart the runner to get a new one. On Coolify, add the repository as a Docker Compose resource and point it at `runner/docker-compose.yml`.
+On Coolify, add the runner's repository with the Dockerfile build pack, expose port 4790, give it an `https://` domain and mount a volume at `/data`.
+
+The runner's `engine` and `workflows` folders are copies of the app's own files. `npm run build` refreshes them, `npm run sync-runner` does it on its own, and `npm run check-runner` tells you whether they match. If you keep the runner somewhere else, add its path: `npm run sync-runner -- C:\path\to\runner`.
 
 Put the runner behind HTTPS. AEMU refuses to pair with a runner on the internet over plain `http://`; plain `http://` is only accepted on your own computer or network.
 
 **Pair it with AEMU**
 
 1. In AEMU click **Settings**, then **Runners**, then **+**.
-2. Enter a name, the runner's address and the pairing code, and click **Pair**.
-3. Click **Sign the runner in to GitHub**. AEMU shows a code; enter it on GitHub. The runner gets its own sign-in. Your computer's sign-in is never copied to it.
+2. Enter a name and the runner's address.
+3. Click **Generate**. AEMU shows a secret, which stays with AEMU, and a line starting with `AEMU_SECRET_HASH=`. Put that line in the runner's `.env` file, or in its Environment Variables on Coolify, and start or restart the runner.
+4. Click **Pair**.
+5. Click **Sign the runner in to GitHub**. AEMU shows a code; enter it on GitHub. The runner gets its own sign-in. Your computer's sign-in is never copied to it.
+
+The runner only ever holds the hash, which cannot be turned back into the secret. Nobody can pair without the secret or a device key. Each address gets 5 pairing tries a minute; 10 wrong tries block that address for 15 minutes, and doing it again within 24 hours blocks it for 6 hours. Other addresses and paired devices are not affected, and the Monitor can lift a block. A runner with no secret set still prints a one-time pairing code in its log, as before.
+
+**More devices**
+
+A computer paired with the secret is in charge of the runner. Click **Add a device** on the runner to make a key for another device; the key works once and for 15 minutes. On that device, choose **A device key** when adding the runner. A device added this way can use the runner but cannot add or remove devices or change the secret.
+
+**Devices you added** lists them. **Revoke everywhere** removes a device from every runner. If a runner cannot be reached, AEMU keeps the revoke and sends it when the runner is back.
+
+**Monitor**
+
+Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, and see or lift pairing blocks. Making and editing tasks stays in the Schedule tab.
 
 **Use it in a Scheduled Task**
 
@@ -225,9 +241,11 @@ On a runner, script events run on the server, repository events use the runner's
 | `AEMU_NAME` | The name shown in AEMU |
 | `AEMU_PORT` | Port to listen on (default 4790) |
 | `AEMU_HOME` | Where it keeps its data (default `/data`; keep this on a volume) |
-| `AEMU_PAIR_CODE` | Set your own pairing code, at least 8 letters or numbers |
+| `AEMU_SECRET_HASH` | The hash of the runner's secret. AEMU makes the line for you with **Generate** |
+| `AEMU_PAIR_CODE` | Only used when no secret is set: your own pairing code, at least 8 letters or numbers |
 | `AEMU_GITHUB_TOKEN` | Sign in with a GitHub token instead of the code from AEMU |
 | `AEMU_VAULT_KEY` | 64 hex characters used to encrypt the runner's stored secrets; without it the runner makes its own key file in its data folder |
+| `AEMU_PROXIES` | How many proxies sit in front of the runner (default 1, which fits Coolify); see the runner's README |
 | `AEMU_EXTRA_CA` | Path to an extra certificate to trust, for networks that inspect HTTPS |
 
 ## Settings
@@ -236,7 +254,7 @@ Click **Settings** at the top right.
 
 - **General:** what to do with a task that was missed while AEMU was closed (skip it, run it at the next start, or skip it and notify you), starting AEMU with the computer, your editor, the downloads folder, and the default frame rate and quality.
 - **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Telegram, ntfy, Pushover, a webhook or a desktop notice. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message.
-- **Runners:** pair, check, sign in and remove runners, and see or revoke the devices paired with each one.
+- **Runners:** pair, check, sign in, monitor and remove runners, add devices to them, and revoke a device from one runner or from all of them.
 - **Authorised devices:** phones and tablets paired with this computer, with **Revoke**. This stays empty until the mobile app exists.
 
 Passwords and webhook addresses are kept in the computer's secure store (Windows Credential Manager, macOS Keychain or the Linux keyring), not in a file. Tasks, history and settings are kept in a database file in the `.aemu` folder in your home folder.

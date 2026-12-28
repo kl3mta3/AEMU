@@ -102,3 +102,18 @@
 #settings .runner-status { margin: 8px 0; }
 #settings .runner-code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 16px; letter-spacing: 0.08em; }
 #settings .runner-node .row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.secret-row { display: flex; gap: 8px; align-items: center; }
+.secret-row input { flex: 1; min-width: 0; margin: 0; }
+.secret-note p { margin: 0 0 6px; }
+.secret-note code, .runner-dialog code { font-family: Consolas, "Cascadia Mono", monospace; overflow-wrap: anywhere; color: var(--text); }
+.runner-code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 16px; letter-spacing: 0.08em; }
+.runner-dialog { z-index: 40; }
+.monitor .panel { overflow-y: auto; max-height: 100%; }
+.modal.monitor .panel { width: min(760px, 94vw); max-height: 90vh; }
+.monitor h3 { margin: 18px 0 6px; font-size: 14px; }
+.monitor .spread h3 { margin: 18px 0 6px; }
+.monitor .spread { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.monitor .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.monitor li.off strong { opacity: 0.6; }
+.monitor .history li > .spread { margin-bottom: 0; }

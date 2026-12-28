@@ -271,7 +271,8 @@ impl Core {
             if jobs.len() > 500 {
                 jobs.retain(|_, found| found["done"] != true);
             }
-            jobs.insert(job.clone(), json!({ "done": false }));
+            let label = if text(&event, "title").is_empty() { event_label(&event) } else { text(&event, "title").to_string() };
+            jobs.insert(job.clone(), json!({ "done": false, "task": text(&task, "id"), "name": text(&task, "name"), "label": label, "started": chrono::Utc::now().timestamp_millis() }));
         }
         let id = job.clone();
         tokio::spawn(async move {
@@ -1020,6 +1021,12 @@ pub async fn engine(core: Arc<Core>) {
         }
         if ticks % 3600 == 0 {
             clean_downloads(&core);
+        }
+        if ticks % 120 == 30 && !core.is_runner() && !core.db.list("rrevoke").is_empty() {
+            let me = core.clone();
+            tokio::spawn(async move {
+                me.runner_flush().await;
+            });
         }
         let now = Local::now();
         for mut task in core.db.list("task") {

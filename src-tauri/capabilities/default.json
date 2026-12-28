@@ -5,7 +5,8 @@
   "windows": [
     "main",
     "task-*",
-    "saved-*"
+    "saved-*",
+    "monitor-*"
   ],
   "permissions": [
     "core:default",

@@ -1,9 +1,10 @@
-use crate::core::{fail, items, text, Core, Res};
+use crate::core::{fail, items, random_hex, sha_hex, text, Core, Res};
 use serde_json::{json, Value};
 
-const REMOTE_OPS: [&str; 26] = [
+const REMOTE_OPS: [&str; 33] = [
     "state", "loginDevice", "devicePoll", "logout", "taskList", "taskSave", "taskDelete", "taskCopy", "taskRun", "taskStop", "savedList", "notifyList", "notifySave",
     "notifyDelete", "notifyTest", "historyList", "statsList", "settingsGet", "settingsSet", "deviceList", "deviceRevoke", "deviceForget", "jobStart", "jobStatus", "jobStop", "about",
+    "monitor", "cacheInfo", "cacheClear", "deviceInvite", "deviceRevokeTag", "secretSet", "blockClear",
 ];
 
 fn private_host(host: &str) -> bool {
@@ -46,6 +47,12 @@ impl Core {
                 let _ = self.runner_call(&id, "deviceForget", json!({})).await;
                 self.db.remove("runner", &id)?;
                 self.store.save(&format!("runner.{id}"), None);
+                self.store.save(&format!("runner.{id}.secret"), None);
+                for waiting in self.db.list("rrevoke") {
+                    if text(&waiting, "runner") == id {
+                        let _ = self.db.remove("rrevoke", text(&waiting, "id"));
+                    }
+                }
                 Ok(json!({}))
             }
             "runnerRename" => {
@@ -61,16 +68,47 @@ impl Core {
             }
             "runnerCall" => self.runner_call(text(body, "id"), text(body, "op"), body.get("body").cloned().unwrap_or(json!({}))).await,
             "runnerSend" => self.runner_send(body).await,
+            "runnerSecret" => {
+                let secret = random_hex(32);
+                Ok(json!({ "hash": sha_hex(&secret), "secret": secret }))
+            }
+            "runnerSecretShow" => {
+                let id = text(body, "id");
+                let secret = self.store.load(&format!("runner.{id}.secret")).ok_or_else(|| fail("This computer does not hold that runner's secret. It was paired another way."))?;
+                Ok(json!({ "hash": sha_hex(&secret), "secret": secret }))
+            }
+            "runnerSecretRefresh" => {
+                let id = text(body, "id").to_string();
+                let secret = random_hex(32);
+                let hash = sha_hex(&secret);
+                self.runner_call(&id, "secretSet", json!({ "hash": hash })).await?;
+                self.store.save(&format!("runner.{id}.secret"), Some(&secret));
+                Ok(json!({ "hash": hash, "secret": secret }))
+            }
+            "runnerDeviceList" => Ok(json!({ "devices": self.db.list("rdevice"), "waiting": self.db.list("rrevoke") })),
+            "runnerDeviceAdd" => self.runner_device_add(body).await,
+            "runnerDeviceRevoke" => self.runner_device_revoke(body).await,
+            "runnerRevokeFlush" => Ok(json!({ "waiting": self.runner_flush().await })),
             _ => Err(crate::core::Fail { status: 404, message: "Not found".into() }),
         }
     }
 
     async fn runner_pair(&self, body: &Value) -> Res {
         let address = clean_address(text(body, "url"))?;
-        let code = text(body, "code");
-        if code.is_empty() {
-            return Err(fail("Enter the pairing code the runner printed when it started"));
+        let how = text(body, "how");
+        let entered = text(body, "code").trim().to_string();
+        if entered.is_empty() {
+            return Err(fail(match how {
+                "secret" => "Enter the runner's secret, or click Generate to make one",
+                "key" => "Enter the device key shown by the AEMU that added this device",
+                _ => "Enter the pairing code the runner printed when it started",
+            }));
         }
+        let field = match how {
+            "secret" => "secret",
+            "key" => "key",
+            _ => "code",
+        };
         let wait = std::time::Duration::from_secs(20);
         let about: Value = self
             .http
@@ -90,14 +128,14 @@ impl Core {
             .http
             .post(format!("{address}/pair"))
             .timeout(wait)
-            .json(&json!({ "code": code, "name": format!("AEMU on {host}") }))
+            .json(&json!({ field: entered, "name": format!("AEMU on {host}") }))
             .send()
             .await
             .map_err(|error| fail(format!("Could not reach the runner: {}", error.without_url())))?;
         let status = response.status();
         let found: Value = response.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
-            return Err(fail(found["error"].as_str().unwrap_or("The runner did not accept that pairing code").to_string()));
+            return Err(fail(found["error"].as_str().unwrap_or("The runner did not accept that").to_string()));
         }
         let (Some(id), Some(token)) = (found["runner"].as_str(), found["token"].as_str()) else {
             return Err(fail("The runner's answer was not understood"));
@@ -107,10 +145,71 @@ impl Core {
         }
         let given: String = text(body, "name").chars().take(60).collect();
         let name = if given.is_empty() { about["name"].as_str().unwrap_or("Runner").to_string() } else { given };
-        let doc = json!({ "id": id, "name": name, "url": address, "version": about["version"] });
+        let doc = json!({ "id": id, "name": name, "url": address, "version": about["version"], "owner": found["owner"] != false });
         self.db.put("runner", id, &doc)?;
         self.store.save(&format!("runner.{id}"), Some(token));
+        self.store.save(&format!("runner.{id}.secret"), if how == "secret" { Some(entered.as_str()) } else { None });
         Ok(doc)
+    }
+
+    async fn runner_device_add(&self, body: &Value) -> Res {
+        let runner = text(body, "runner").to_string();
+        let known = text(body, "device");
+        let device = if known.is_empty() {
+            let name: String = text(body, "name").trim().chars().take(80).collect();
+            if name.is_empty() {
+                return Err(fail("Give the device a name"));
+            }
+            json!({ "id": random_hex(8), "name": name, "added": chrono::Utc::now().timestamp_millis() })
+        } else {
+            self.db.get("rdevice", known).ok_or_else(|| fail("That device was removed"))?
+        };
+        let tag = text(&device, "id").to_string();
+        let made = self.runner_call(&runner, "deviceInvite", json!({ "name": text(&device, "name"), "tag": tag })).await?;
+        self.db.put("rdevice", &tag, &device)?;
+        let _ = self.db.remove("rrevoke", &format!("{runner}x{tag}"));
+        Ok(json!({ "device": device, "key": made["key"], "ends": made["ends"] }))
+    }
+
+    async fn runner_device_revoke(&self, body: &Value) -> Res {
+        let tag = text(body, "id").to_string();
+        let device = self.db.get("rdevice", &tag).ok_or_else(|| fail("That device was removed"))?;
+        let mut done = Vec::new();
+        let mut waiting = Vec::new();
+        for runner in self.db.list("runner") {
+            let id = text(&runner, "id").to_string();
+            if runner["owner"] == false {
+                continue;
+            }
+            match self.runner_call(&id, "deviceRevokeTag", json!({ "tag": tag })).await {
+                Ok(_) => done.push(text(&runner, "name").to_string()),
+                Err(error) => {
+                    let key = format!("{id}x{tag}");
+                    self.db.put("rrevoke", &key, &json!({ "id": key, "runner": id, "runnerName": text(&runner, "name"), "tag": tag, "name": text(&device, "name"), "why": error.message, "at": chrono::Utc::now().timestamp_millis() }))?;
+                    waiting.push(text(&runner, "name").to_string());
+                }
+            }
+        }
+        self.db.remove("rdevice", &tag)?;
+        Ok(json!({ "done": done, "waiting": waiting }))
+    }
+
+    pub(crate) async fn runner_flush(&self) -> usize {
+        let mut left = 0;
+        for waiting in self.db.list("rrevoke") {
+            let key = text(&waiting, "id").to_string();
+            if self.db.get("runner", text(&waiting, "runner")).is_none() {
+                let _ = self.db.remove("rrevoke", &key);
+                continue;
+            }
+            match self.runner_call(text(&waiting, "runner"), "deviceRevokeTag", json!({ "tag": text(&waiting, "tag") })).await {
+                Ok(_) => {
+                    let _ = self.db.remove("rrevoke", &key);
+                }
+                Err(_) => left += 1,
+            }
+        }
+        left
     }
 
     pub(crate) async fn runner_call(&self, id: &str, op: &str, body: Value) -> Res {

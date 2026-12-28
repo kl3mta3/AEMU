@@ -307,6 +307,11 @@ fn workflow_file(text: &str) -> bool {
     word(text) && (text.ends_with(".yml") || text.ends_with(".yaml"))
 }
 
+pub(crate) fn sha_hex(given: &str) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(given.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 pub(crate) fn text<'a>(body: &'a Value, key: &str) -> &'a str {
     body.get(key).and_then(Value::as_str).unwrap_or("").trim()
 }
@@ -1265,6 +1270,11 @@ impl Core {
         self.session.lock().unwrap().config.clones.remove(&key);
         self.save_config();
         None
+    }
+
+    pub(crate) fn forget_clones(&self, under: &std::path::Path) {
+        self.session.lock().unwrap().config.clones.retain(|_, path| !std::path::Path::new(path).starts_with(under));
+        self.save_config();
     }
 
     pub(crate) fn remember_clone(&self, repo: &str, path: &std::path::Path) {

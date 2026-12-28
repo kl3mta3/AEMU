@@ -41,7 +41,7 @@ async fn open_window(app: tauri::AppHandle, kind: String, id: String, repo: Stri
         use tauri::Manager;
         let plain = |text: &str| text.chars().all(|c| c.is_ascii_alphanumeric());
         let runner = runner.unwrap_or_default();
-        if !["task", "saved"].contains(&kind.as_str()) || !plain(&id) || !plain(&runner) {
+        if !["task", "saved", "monitor"].contains(&kind.as_str()) || !plain(&id) || !plain(&runner) || (kind == "monitor" && id.is_empty()) {
             return Err("That window cannot be opened".into());
         }
         let label = format!("{kind}-{}", if id.is_empty() { "new" } else { id.as_str() });
@@ -55,7 +55,11 @@ async fn open_window(app: tauri::AppHandle, kind: String, id: String, repo: Stri
             urlencoding::encode(&repo),
             urlencoding::encode(&branch)
         );
-        let (title, width, height) = if kind == "task" { ("AEMU: Scheduled Task", 620.0, 780.0) } else { ("AEMU: Saved Event", 560.0, 640.0) };
+        let (title, width, height) = match kind.as_str() {
+            "task" => ("AEMU: Scheduled Task", 620.0, 780.0),
+            "monitor" => ("AEMU: Runner Monitor", 760.0, 820.0),
+            _ => ("AEMU: Saved Event", 560.0, 640.0),
+        };
         tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(page.into()))
             .title(title)
             .inner_size(width, height)

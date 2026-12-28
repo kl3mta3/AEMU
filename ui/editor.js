@@ -696,7 +696,7 @@ if (window.__TAURI__ && window.__TAURI__.event) {
   });
 }
 
-if (windowMode) {
+if (windowMode && windowMode !== 'monitor') {
   document.body.classList.add('window-mode');
   const query = new URLSearchParams(location.search);
   (async () => {
