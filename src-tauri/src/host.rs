@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Notify};
 
-pub const PUBLIC_RELAY: &str = "";
+pub const PUBLIC_RELAY: &str = "https://relay.aemu.app";
 const DEFAULT_PORT: u16 = 4791;
 const INVITE_MINUTES: i64 = 15;
 const CHUNK: usize = 15_000;
