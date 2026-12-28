@@ -2,6 +2,7 @@ mod core;
 mod db;
 mod dialogs;
 mod git;
+mod host;
 mod notify;
 mod remote;
 mod schedule;
@@ -13,6 +14,9 @@ use std::sync::Arc;
 
 #[tauri::command]
 async fn api(core: tauri::State<'_, Arc<Core>>, name: String, body: Option<Value>) -> Result<Value, Fail> {
+    if name.starts_with("host") {
+        return host::call(&name, body.unwrap_or(Value::Null)).await;
+    }
     core.call(&name, body.unwrap_or(Value::Null)).await
 }
 
@@ -118,6 +122,7 @@ fn serve_only() {
     runtime.block_on(async {
         let core = Arc::new(Core::new(Store::memory(), true));
         core.attach();
+        host::start(core.clone());
         tokio::spawn(schedule::engine(core.clone()));
         let listener = server::bind(&core).expect("could not find a free port");
         println!("AEMU running at {}", core.base());
@@ -154,6 +159,10 @@ pub fn run() {
             let listener = server::bind(&core)?;
             tauri::async_runtime::spawn(server::serve(core.clone(), listener));
             tauri::async_runtime::spawn(schedule::engine(core.clone()));
+            let hosted = core.clone();
+            tauri::async_runtime::spawn(async move {
+                host::start(hosted);
+            });
             let handle = app.handle().clone();
             core.set_notice(Box::new(move |title, body| {
                 use tauri_plugin_notification::NotificationExt;

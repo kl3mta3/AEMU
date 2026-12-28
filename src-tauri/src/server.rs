@@ -98,7 +98,8 @@ async fn api(State(core): Shared, headers: HeaderMap, Path(name): Path<String>, 
         return forbidden();
     }
     let body: Value = if body.is_empty() { Value::Null } else { serde_json::from_slice(&body).unwrap_or(Value::Null) };
-    let (status, payload) = match core.call(&name, body).await {
+    let called = if name.starts_with("host") { crate::host::call(&name, body).await } else { core.call(&name, body).await };
+    let (status, payload) = match called {
         Ok(value) => (StatusCode::OK, value),
         Err(error) => (
             StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),

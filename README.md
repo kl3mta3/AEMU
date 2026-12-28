@@ -223,7 +223,7 @@ A computer paired with the secret is in charge of the runner. Click **Add a devi
 
 **Monitor**
 
-Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, and see or lift pairing blocks. Making and editing tasks stays in the Schedule tab.
+Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, turn the runner's relay on or off, and see or lift pairing blocks. Making and editing tasks stays in the Schedule tab.
 
 **Use it in a Scheduled Task**
 
@@ -248,8 +248,41 @@ On a runner, script events run on the server, repository events use the runner's
 | `AEMU_PAIR_LIMITS` | Set to `off` to turn the pairing rate limit and address blocking off completely. For testing only; the runner prints a warning when it starts |
 | `AEMU_PAIR_TRIES_PER_MINUTE` | Pairing tries each address gets a minute (default 5). Raise it while testing |
 | `AEMU_PAIR_WRONG_TRIES` | Wrong tries before an address is blocked (default 10). Raise it while testing |
+| `AEMU_STUN_PORT` | UDP port for direct-connection checks (default 3478; 0 turns them off) |
+| `AEMU_STUN_HOST` | Name or address phones are told to use for those checks. Needed when the runner's domain goes through a proxy such as Cloudflare |
+| `AEMU_RELAY_KB_PER_SECOND` | Speed cap for each relayed link, each way (default 2048) |
 | `AEMU_PROXIES` | How many proxies sit in front of the runner (default 1, which fits Coolify); see the runner's README |
 | `AEMU_EXTRA_CA` | Path to an extra certificate to trust, for networks that inspect HTTPS |
+
+## Remote control from a phone (optional)
+
+AEMU on this PC can be controlled from the AEMU phone app. It is off unless you turn it on.
+
+**Turn it on**
+
+1. Click **Settings**, then **Remote control**, and tick **Let paired phones control AEMU on this PC**.
+2. Click **+**, name the phone, and click **Show the pairing code**. Scan the QR code with the phone app, or copy the code and paste it there. The code works once and for 15 minutes.
+
+Windows may ask once whether AEMU may accept connections. Allow it on private networks so a phone on your Wi-Fi can connect directly.
+
+**What a paired phone can do**
+
+What you can do in AEMU: start and watch sessions, manage the schedule, work with the repositories on this PC, browse and edit their files, and clone a repository to this PC. A phone cannot change this PC's sign-in, pair other phones, change these settings, or read a runner's secret. Because Scheduled Tasks can run scripts, only pair phones that are yours.
+
+**How the phone reaches the PC**
+
+1. The local network, when both are on the same one.
+2. A direct connection across the internet.
+3. If that has not worked after 3 seconds, a relay as well. The phone moves to the direct connection if it comes up later.
+
+Everything is encrypted between the phone and the PC with a key they swap in the pairing code. A relay passes the data along and cannot read it.
+
+**Relay**
+
+- **Public relay:** used unless you choose otherwise. This copy of AEMU says so on the Remote control page if no public relay has been set up in it yet.
+- **Private relay:** any runner you paired with its secret can be the relay. Choose **Private relay** and pick the runner. Tick **Always use my private relay** to skip the local and direct tries.
+
+**Revoke** next to a phone cuts its connection at once and removes it.
 
 ## Settings
 
@@ -258,6 +291,7 @@ Click **Settings** at the top right.
 - **General:** what to do with a task that was missed while AEMU was closed (skip it, run it at the next start, or skip it and notify you), starting AEMU with the computer, your editor, the downloads folder, and the default frame rate and quality.
 - **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Telegram, ntfy, Pushover, a webhook or a desktop notice. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message.
 - **Runners:** pair, check, sign in, monitor and remove runners, add devices to them, and revoke a device from one runner or from all of them.
+- **Remote control:** let paired phones control AEMU on this PC, choose the relay, and pair or revoke phones.
 - **Authorised devices:** phones and tablets paired with this computer, with **Revoke**. This stays empty until the mobile app exists.
 
 Passwords and webhook addresses are kept in the computer's secure store (Windows Credential Manager, macOS Keychain or the Linux keyring), not in a file. Tasks, history and settings are kept in a database file in the `.aemu` folder in your home folder.

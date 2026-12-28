@@ -3,6 +3,7 @@
     ['general', 'General'],
     ['notifications', 'Notifications'],
     ['runners', 'Runners'],
+    ['remote', 'Remote control'],
     ['devices', 'Authorised devices']
   ];
 
@@ -127,6 +128,7 @@
     if (page.tab === 'general') load(() => api('settingsGet'), renderGeneral);
     else if (page.tab === 'devices') load(() => api('deviceList'), renderDevices);
     else if (page.tab === 'runners') renderRunners(el.panel);
+    else if (page.tab === 'remote') renderRemote(el.panel);
     else if (page.nodes.some(node => node.dirty)) renderNotifications();
     else load(() => api('notifyList'), list => {
       page.nodes = (Array.isArray(list) ? list : []).map(dest => makeNode(dest, false));

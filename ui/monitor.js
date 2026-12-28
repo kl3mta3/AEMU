@@ -159,6 +159,15 @@ function drawMonitor(view) {
         await view.load(true);
       }) }, 'Clear the cache')
     ),
+    data.relay ? h('div', { class: 'spread' },
+      h('span', null, data.relay.on
+        ? `Relay: on · ${data.relay.computers} computer${data.relay.computers === 1 ? '' : 's'} waiting for a phone · ${data.relay.links} link${data.relay.links === 1 ? '' : 's'} open · ${size(data.relay.moved)} passed since the runner started`
+        : 'Relay: off. Phones cannot reach a PC through this runner.'),
+      owner ? h('button', { onclick: click => view.act(click.target, async () => {
+        if (data.relay.on && !(await ask(`Turn the relay off on ${runner.name}? Phones connected through it are cut off straight away.`, 'Turn it off'))) return;
+        await view.call('relaySet', { on: !data.relay.on });
+      }) }, data.relay.on ? 'Turn the relay off' : 'Turn the relay on') : null
+    ) : null,
     (data.blocked || []).length ? h('p', { class: 'muted' }, 'Addresses blocked from pairing after too many wrong tries:') : h('p', { class: 'muted' }, 'No addresses are blocked from pairing.'),
     h('ul', { class: 'history' }, (data.blocked || []).map(item => h('li', null, h('div', { class: 'spread' },
       h('span', null, h('strong', null, item.ip), h('span', { class: 'muted' }, ` · ${item.long ? 'blocked for 6 hours' : 'blocked for 15 minutes'}, until ${new Date(item.until).toLocaleTimeString()}`)),

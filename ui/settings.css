@@ -125,3 +125,7 @@
 .pairing-bad .pairing-mark { color: var(--bad); }
 .pairing-steps .muted, .pairing-steps .error { font-size: 12px; overflow-wrap: anywhere; padding-left: 1.6em; }
 .pairing .row.end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.remote-check { display: flex; align-items: center; gap: 8px; }
+.remote-check input { width: auto; margin: 0; }
+.remote-qr { background: #fff; border-radius: 8px; padding: 8px; width: 300px; max-width: 100%; margin: 6px 0 10px; }
+.remote-qr svg { display: block; width: 100%; height: auto; }
