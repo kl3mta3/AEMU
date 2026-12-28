@@ -1,10 +1,6 @@
 const LIVE_ADD_SHOWS = [['desktop', 'The machine\'s screen'], ['android', 'An Android emulator'], ['apple', 'An iOS simulator']];
 const liveAdd = { dialog: null, repo: '', file: '', branch: '', plan: null, jobs: null, kinds: {}, held: false, busy: false, open: false, note: '', bad: false, refused: false, pushed: null, done: null, at: -1 };
 
-function liveAddSkipKey(repo, file) {
-  return `aemu-noadd|${repo}|${file}`;
-}
-
 function liveAddBox() {
   if (!liveAdd.dialog) {
     liveAdd.dialog = h('dialog', { id: 'live-add' });
@@ -13,25 +9,21 @@ function liveAddBox() {
   return liveAdd.dialog;
 }
 
-function liveAddAsk(repo, file) {
+function liveAddAsk(file, wanted) {
   const dialog = liveAddBox();
   return new Promise(resolve => {
-    const skip = h('input', { type: 'checkbox' });
     const done = answer => {
-      if (answer === 'run' && skip.checked) localStorage.setItem(liveAddSkipKey(repo, file), '1');
       dialog.oncancel = null;
       dialog.close();
       resolve(answer);
     };
     dialog.className = 'small';
     fill(dialog,
-      h('p', null, h('strong', null, `${file} does not have AEMU's options`)),
-      h('p', { class: 'muted live-add-gap' }, 'AEMU cannot show, record or take pictures of this action\'s screen until its options are added to the action. You can run it as it is, or look at exactly what AEMU would add and decide then.'),
-      h('label', { class: 'check live-add-gap' }, skip, ' Do not ask again for this action'),
+      h('p', null, h('strong', null, `${wanted} needs AEMU's steps in ${file}`)),
+      h('p', { class: 'muted live-add-gap' }, 'AEMU can add them for you. The next window shows the action with every added line marked, so you can check that nothing else changes. Nothing is sent to GitHub until you commit and push it there.'),
       h('div', { class: 'row end live-add-gap' },
         h('button', { onclick: () => done(false) }, 'Cancel'),
-        h('button', { onclick: () => done('run') }, 'Run without them'),
-        h('button', { class: 'primary', onclick: () => done('add') }, 'Add the options')));
+        h('button', { class: 'primary', onclick: () => done(true) }, 'Show what would be added')));
     dialog.oncancel = event => {
       event.preventDefault();
       done(false);

@@ -438,12 +438,12 @@ function renderNode(ed, event, index, list, where) {
   const node = h('li', { class: `node${event.collapsed ? ' closed' : ''}${event.type === 'runner' ? ' runner' : ''}` });
   const head = h('div', { class: 'node-head', draggable: 'true', title: 'Drag to reorder' },
     h('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'),
-    h('button', { class: 'fold', 'aria-label': event.collapsed ? 'Expand' : 'Minimise', 'aria-expanded': String(!event.collapsed), onclick: () => { event.collapsed = !event.collapsed; redraw(); } }, event.collapsed ? '▸' : '▾'),
     h('span', { class: 'node-type' }, `${index + 1}. ${EVENT_NAMES[event.type]}`),
     h('span', { class: 'node-sum muted' }, eventSummary(ed, event)),
     event.type === 'script' ? h('span', { class: 'badge warn' }, where ? 'Runner' : 'This PC') : null,
     event.type === 'runner' ? h('span', { class: 'badge' }, 'Runner') : null,
-    h('button', { class: 'more', 'aria-label': 'Event options', onclick: click => nodeMenu(ed, click, index, list) }, '...')
+    h('button', { class: 'more', 'aria-label': 'Event options', onclick: click => nodeMenu(ed, click, index, list) }, '...'),
+    h('button', { class: `fold${event.collapsed ? ' closed' : ''}`, title: event.collapsed ? 'Show this event\'s settings again.' : 'Minimise this event to its top line.', 'aria-expanded': String(!event.collapsed), onclick: () => { event.collapsed = !event.collapsed; redraw(); } }, event.collapsed ? 'Expand ▾' : 'Minimise ▴')
   );
   head.addEventListener('dragstart', drag => { drag.stopPropagation(); ed.dragging = index; ed.dragList = list; drag.dataTransfer.effectAllowed = 'move'; drag.dataTransfer.setData('text/plain', String(index)); });
   node.addEventListener('dragover', over => { if (ed.dragging === undefined || ed.dragList !== list) return; over.preventDefault(); over.stopPropagation(); node.classList.add('target'); });

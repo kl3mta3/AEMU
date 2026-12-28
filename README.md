@@ -85,11 +85,11 @@ An action can only be started this way if its file has a `workflow_dispatch` tri
 
 ### Use AEMU's options with your own action
 
-Video of the screen, screenshots and headless recording need AEMU's steps inside the action. Your own actions do not have them, so those three options are switched off until you add them.
+Video of the screen, screenshots and headless recording need AEMU's steps inside the action. Your own actions do not have them at first, so the three options start unticked for such an action.
 
-When you click **Start** on such an action, AEMU asks whether to run it as it is or add the options. You can also click **Add AEMU options to this action** at any time.
+Tick any of them and AEMU offers to add its steps. Leave them unticked and the action runs as it is.
 
-1. Click **Add the options**. A window shows your action with every new line marked `+`. Nothing else in the file changes, and AEMU refuses to go on if it cannot be sure of that.
+1. Click **Show what would be added**. A window shows your action with every new line marked `+`. Nothing else in the file changes, and AEMU refuses to go on if it cannot be sure of that.
 2. Tick the jobs that should get the steps, and choose what each one shows: the machine's screen, an Android emulator or an iOS simulator.
 3. Click **Commit**. The change is held in AEMU and nothing has been sent to GitHub. **Undo** throws it away.
 4. Click **Push**. AEMU sends the change to the chosen branch as one commit.
@@ -277,7 +277,7 @@ On a runner, script events run on the server, repository events use the runner's
 
 ## Building and releasing from GitHub
 
-Two workflows in `.github/workflows` build AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
+Three workflows in `.github/workflows` build AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
 
 **Windows build** (`release-windows.yml`)
 
@@ -290,6 +290,14 @@ Two workflows in `.github/workflows` build AEMU on GitHub's machines. Run them f
 
 - Builds a `.deb`, an `.rpm` and an AppImage, and keeps them with the run for 14 days.
 - With **Add this build to a release** ticked, it attaches them to the release for this version and adds them to its list of downloads. Leave the release name empty to use this version's release, or type another one.
+- Run the Windows build with the release box ticked first, so the release exists.
+
+**Mac build** (`release-macos.yml`)
+
+- Builds one `.dmg` that runs on both Apple silicon and Intel Macs, and keeps it with the run for 14 days.
+- With **Add this build to a release** ticked, it attaches the file to the release for this version and adds it to the list of downloads, the same way as the Linux build.
+- Without Apple signing secrets the build is not checked by Apple, and macOS blocks it the first time it is opened. The release notes then tell people to allow it in System Settings, Privacy & Security.
+- To have it signed, add the repository secrets `APPLE_CERTIFICATE` (a Developer ID Application certificate, exported as `.p12` and base64 encoded), `APPLE_CERTIFICATE_PASSWORD` and `APPLE_SIGNING_IDENTITY`. To have Apple check it as well, also add `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`.
 - Run the Windows build with the release box ticked first, so the release exists.
 
 ## Console

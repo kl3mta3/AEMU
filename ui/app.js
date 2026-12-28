@@ -663,12 +663,21 @@ function liveCapable(spec) {
   return livePacked(spec) || (!!spec && !!spec.inputs && ['offer', 'session'].every(name => spec.inputs.some(input => input.name === name)));
 }
 
-async function liveAddStart() {
+const LIVE_BOXES = { 'live-on': ['live', 'Video of the screen'], 'shots-on': ['shots', 'Screenshots'], 'headless-on': ['headless', 'Headless recording'] };
+
+async function liveAddWanted(id) {
   const file = $('workflow').value;
+  const [key, label] = LIVE_BOXES[id];
+  if (!(await liveAddAsk(file, label))) return;
   const pushed = await liveAddOpen(app.repo, file, $('branch').value);
   if (!pushed) return;
+  if (!pushed.fresh && app.liveKeep) {
+    app.liveKeep[key] = true;
+    if (key === 'headless') app.liveKeep.live = true;
+  }
   app.specs.clear();
   renderInputs();
+  if (!pushed.fresh) for (const box of Object.keys(LIVE_BOXES)) $(box).dispatchEvent(new Event('change'));
 }
 
 function inputField(input) {
@@ -703,24 +712,36 @@ function renderInputs() {
   const picked = isSession || isNew ? null : app.specs.get(specKey(choice));
   const canLive = isSession || liveCapable(picked);
   const liveBox = $('live-on');
-  liveBox.disabled = !canLive;
+  const needsAdd = !canLive && !isNew && !!picked && !!picked.startable && !!info && !!info.canPush;
+  app.needsAdd = needsAdd;
+  if (needsAdd && !app.liveKeep) {
+    app.liveKeep = { live: liveBox.checked, shots: $('shots-on').checked, headless: $('headless-on').checked };
+    for (const box of Object.keys(LIVE_BOXES)) $(box).checked = false;
+  } else if (!needsAdd && app.liveKeep) {
+    for (const [box, [key]] of Object.entries(LIVE_BOXES)) $(box).checked = app.liveKeep[key];
+    app.liveKeep = null;
+  }
+  const locked = !canLive && !needsAdd;
+  liveBox.disabled = locked;
   $('options-locked').hidden = canLive || isNew;
-  $('options-add').hidden = canLive || isNew || !picked || !picked.startable || !info || !info.canPush;
+  $('options-locked').textContent = needsAdd
+    ? 'This action does not have AEMU\'s steps yet. Tick an option and AEMU shows you exactly what it would add to the action. Nothing changes until you commit and push it there.'
+    : 'AEMU cannot show, record or photograph this action\'s screen, because it cannot add its steps to it: the action cannot be started by hand, or you may not change files in this repository. Downloading builds still works.';
   $('live-on-label').title = canLive
     ? 'Live video of the machine\'s screen. After Start, click Open screen to watch it and to tap and type. With Headless ticked it is recorded to the build instead.'
     : 'This action has no AEMU live view step, so its screen cannot be shown. The AEMU session and actions made for AEMU live view support it.';
-  $('live-on-label').classList.toggle('off', !canLive);
+  $('live-on-label').classList.toggle('off', locked);
   const showLive = canLive && liveBox.checked;
   $('live-settings').hidden = !showLive;
   $('quality-label').hidden = !showLive;
   const warning = showLive ? liveWarning(isSession ? pickedPlatform().family : /android/i.test(choice) ? 'android' : /ios|apple/i.test(choice) ? 'apple' : 'desktop') : '';
   $('live-warning').hidden = !warning;
   $('live-warning').textContent = warning;
-  $('headless-on').disabled = !canLive;
-  $('headless-label').classList.toggle('off', !canLive);
+  $('headless-on').disabled = locked;
+  $('headless-label').classList.toggle('off', locked);
   const shotsBox = $('shots-on');
-  shotsBox.disabled = !canLive;
-  $('shots-on-label').classList.toggle('off', !canLive);
+  shotsBox.disabled = locked;
+  $('shots-on-label').classList.toggle('off', locked);
   $('shots-on-label').title = canLive
     ? 'Saves pictures of the screen while the action runs and returns them as a build. It works with or without the live video, and costs the machine very little.'
     : 'This action has no AEMU step, so AEMU cannot take pictures of its screen.';
@@ -1129,11 +1150,6 @@ async function start(button) {
     const inputs = {};
     let tries = 1;
     const chosen = choice === app.state.sessionWorkflow ? null : app.specs.get(specKey(choice));
-    if (chosen && chosen.startable && !liveCapable(chosen) && app.info && app.info.canPush && localStorage.getItem(liveAddSkipKey(app.repo, choice)) !== '1') {
-      const answer = await liveAddAsk(app.repo, choice);
-      if (!answer) return;
-      if (answer === 'add') return void (await liveAddStart());
-    }
     const packed = livePacked(chosen);
     if (choice === app.state.sessionWorkflow) {
       Object.assign(inputs, sessionInputs());
@@ -1389,6 +1405,84 @@ function renderArtifact(artifact) {
   );
 }
 
+function stepLogs(job, text) {
+  const steps = job.steps.filter(step => step.started && step.conclusion !== 'skipped');
+  const parts = new Map(steps.map(step => [step.number, []]));
+  if (!steps.length) return parts;
+  let at = 0;
+  for (const line of text.split('\n')) {
+    const stamp = /^\uFEFF?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)[\d.]*Z /.exec(line);
+    if (stamp) {
+      const second = Date.parse(`${stamp[1]}Z`);
+      const body = line.slice(stamp[0].length);
+      let marked = /^##\[group\]Run |^Post job cleanup|^Cleaning up orphan processes/.test(body);
+      while (at + 1 < steps.length) {
+        const next = Date.parse(steps[at + 1].started);
+        const ended = steps[at].ended ? Date.parse(steps[at].ended) : next;
+        if (second < next) break;
+        if (second > ended) at++;
+        else if (marked) {
+          at++;
+          marked = false;
+        } else break;
+      }
+    }
+    parts.get(steps[at].number).push(line);
+  }
+  return parts;
+}
+
+async function loadStepLog(job) {
+  if (app.jobLogs.has(job.id)) return;
+  app.jobLogs.set(job.id, { loading: true });
+  try {
+    const log = await api('jobLog', { repo: app.repo, job: job.id });
+    if (log.ready) app.jobLogs.set(job.id, { parts: stepLogs(job, log.text), cut: log.cut });
+    else app.jobLogs.set(job.id, { none: true });
+  } catch (error) {
+    app.jobLogs.set(job.id, { failed: error.message });
+  }
+  renderRuns();
+}
+
+function renderStep(run, job, step) {
+  if (!app.stepOpen) Object.assign(app, { stepOpen: new Set(), jobLogs: new Map() });
+  const key = `${job.id}|${step.number}`;
+  const open = app.stepOpen.has(key);
+  const skipped = step.conclusion === 'skipped';
+  const head = h('button', {
+    class: 'step-head',
+    disabled: skipped,
+    'aria-expanded': String(open),
+    title: skipped ? 'This step was skipped, so it has no output.' : open ? 'Hide this step\'s output.' : 'Show this step\'s output.',
+    onclick: () => {
+      if (open) app.stepOpen.delete(key); else app.stepOpen.add(key);
+      if (app.stepScroll) app.stepScroll.delete(key);
+      if (!open && job.status === 'completed') loadStepLog(job);
+      renderRuns();
+    }
+  }, h('span', { class: 'step-fold' }, skipped ? '' : open ? '▾' : '▸'), dot(step), h('span', { class: 'step-name' }, step.name), h('span', { class: 'muted step-time' }, step.started && step.ended && !skipped ? consoleSpan(step.started, step.ended) : ''));
+  if (!open) return h('li', { class: 'step' }, head);
+  const log = app.jobLogs.get(job.id);
+  let body;
+  if (job.status !== 'completed') body = h('div', { class: 'muted step-note' }, 'GitHub hands over a job\'s output only when the whole job has finished. It appears here then.');
+  else if (!log || log.loading) {
+    if (!log) loadStepLog(job);
+    body = h('div', { class: 'muted step-note' }, 'Loading the output');
+  } else if (log.failed) body = h('div', { class: 'error step-note' }, log.failed);
+  else if (log.none) body = h('div', { class: 'muted step-note' }, 'GitHub has no output for this job. That happens when a job is cancelled or skipped before it does anything.');
+  else {
+    const lines = log.parts.get(step.number) || [];
+    const kept = app.stepScroll || (app.stepScroll = new Map());
+    const box = lines.length ? h('pre', { class: 'console-log step-log', onscroll: event => kept.set(key, event.target.scrollTop) }, consoleLines(lines.join('\n'))) : null;
+    if (box && kept.get(key)) requestAnimationFrame(() => { box.scrollTop = kept.get(key); });
+    body = box
+      ? box
+      : h('div', { class: 'muted step-note' }, log.cut ? 'This step\'s output is not shown: the job\'s log is very long, and AEMU keeps only the last part. Open the run on GitHub to see it.' : 'This step wrote no output.');
+  }
+  return h('li', { class: 'step open' }, head, body);
+}
+
 function renderRunBody(run) {
   const detail = app.details.get(run.id);
   if (!detail) return h('div', { class: 'run-body muted' }, 'Loading');
@@ -1396,7 +1490,7 @@ function renderRunBody(run) {
     detail.jobs.map(job =>
       h('ul', { class: 'steps' },
         h('li', null, dot(job), h('strong', null, job.name), h('span', { class: 'muted' }, job.runner || '')),
-        job.steps.map(step => h('li', null, dot(step), step.name))
+        job.steps.map(step => renderStep(run, job, step))
       )
     ),
     detail.artifacts.length
@@ -2303,7 +2397,13 @@ $('shots-on').addEventListener('change', event => { localStorage.setItem('aemu-s
 $('shots-every').addEventListener('change', event => localStorage.setItem('aemu-shots-every', event.target.value));
 $('live-on').addEventListener('change', event => { localStorage.setItem('aemu-live', event.target.checked ? '1' : '0'); renderInputs(); });
 $('start').addEventListener('click', event => start(event.target));
-$('options-add').addEventListener('click', event => guard(event.target, liveAddStart));
+for (const box of Object.keys(LIVE_BOXES)) {
+  $(box).addEventListener('click', event => {
+    if (!app.needsAdd) return;
+    event.preventDefault();
+    liveAddWanted(box).catch(error => toast(error.message, true));
+  }, true);
+}
 $('template-runner').addEventListener('change', renderCost);
 $('auto-download').checked = localStorage.getItem('aemu-auto-download') === '1';
 $('auto-download').addEventListener('change', event => localStorage.setItem('aemu-auto-download', event.target.checked ? '1' : '0'));

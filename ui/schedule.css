@@ -63,7 +63,9 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .node.target { border-color: var(--accent); }
 .node-head { display: flex; align-items: center; gap: 8px; padding: 7px 9px; cursor: grab; }
 .node-head .grip { color: var(--muted); letter-spacing: -2px; user-select: none; }
-.node-head .fold { padding: 0 6px; background: none; border: 0; color: var(--muted); }
+.node-head .fold { flex: none; white-space: nowrap; font-weight: 600; border-color: var(--accent); color: var(--accent); }
+.node-head .fold:hover { background: var(--accent); color: var(--accent-text); }
+.node-head .fold.closed { background: var(--accent); color: var(--accent-text); }
 .node-head .node-type { font-weight: 600; white-space: nowrap; }
 .node-head .node-sum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node-body { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
