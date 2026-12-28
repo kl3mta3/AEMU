@@ -251,8 +251,20 @@ On a runner, script events run on the server, repository events use the runner's
 | `AEMU_STUN_PORT` | UDP port for direct-connection checks (default 3478; 0 turns them off) |
 | `AEMU_STUN_HOST` | Name or address phones are told to use for those checks. Needed when the runner's domain goes through a proxy such as Cloudflare |
 | `AEMU_RELAY_KB_PER_SECOND` | Speed cap for each relayed link, each way (default 2048) |
-| `AEMU_PROXIES` | How many proxies sit in front of the runner (default 1, which fits Coolify); see the runner's README |
+| `AEMU_PROXIES` | How many proxies sit in front of the runner, so limits count the real visitor. Leave it unset: the runner measures it on start by calling its own public address, and the log says what it found. Set it only to fix the number by hand |
+| `AEMU_PUBLIC_URL` | The runner's public address, used for that measuring. On Coolify it is found automatically |
 | `AEMU_EXTRA_CA` | Path to an extra certificate to trust, for networks that inspect HTTPS |
+
+## Secrets and variables
+
+Many actions need values that do not belong in the code, such as signing keys and tokens. Pick a repository, then click **Secrets and variables** above the repository list.
+
+- **Where:** the whole repository, or one of its environments. A value in an environment wins over the same name in the repository. **New environment** creates one.
+- **Secrets:** for passwords, keys and tokens. AEMU encrypts the value on this PC with the repository's own key before sending it. GitHub never shows a secret again, and neither can AEMU; you can replace it or delete it.
+- **Variables:** for settings that are not secret, such as a bundle ID. Their values are shown and can be changed.
+- **Copy for an action** copies the text an action uses to read the value, such as `${{ secrets.NAME }}` or `${{ vars.NAME }}`.
+
+The normal AEMU sign-in can do all of this. A token you made yourself needs the Secrets, Variables and Environments permissions. On private repositories, environments need a paid GitHub plan.
 
 ## Remote control from a phone (optional)
 

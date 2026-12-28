@@ -243,8 +243,8 @@ pub async fn call(name: &str, body: Value) -> Res {
             payload["key"] = json!(key);
             use base64::Engine;
             let code = format!("AEMU1:{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string()));
-            let svg = qrcode::QrCode::new(code.as_bytes())
-                .map(|made| made.render::<qrcode::render::svg::Color>().min_dimensions(260, 260).quiet_zone(true).build())
+            let svg = qrcode::QrCode::with_error_correction_level(code.as_bytes(), qrcode::EcLevel::L)
+                .map(|made| made.render::<qrcode::render::svg::Color>().min_dimensions(360, 360).quiet_zone(true).build())
                 .unwrap_or_default();
             host.wake.notify_one();
             Ok(json!({ "id": id, "name": name, "code": code, "svg": svg, "expires": expires }))

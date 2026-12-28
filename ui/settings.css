@@ -127,5 +127,14 @@
 .pairing .row.end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .remote-check { display: flex; align-items: center; gap: 8px; }
 .remote-check input { width: auto; margin: 0; }
-.remote-qr { background: #fff; border-radius: 8px; padding: 8px; width: 300px; max-width: 100%; margin: 6px 0 10px; }
+.remote-qr { background: #fff; border-radius: 8px; padding: 8px; width: 380px; max-width: 100%; margin: 6px 0 10px; }
 .remote-qr svg { display: block; width: 100%; height: auto; }
+.vault .panel { width: min(760px, 94vw); max-height: 90vh; overflow-y: auto; }
+.vault h3 { margin: 16px 0 4px; font-size: 14px; }
+.vault .spread { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.vault .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.vault .history li > .spread { margin-bottom: 0; }
+.vault-value { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 5.5em; overflow: hidden; }
+.vault-form { padding: 12px; margin: 8px 0; }
+.vault-form textarea { width: 100%; font-family: Consolas, "Cascadia Mono", monospace; }
+.window-mode #open-vault { display: none; }
