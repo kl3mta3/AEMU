@@ -1,4 +1,4 @@
-const LIVE_INPUTS = ['offer', 'session', 'minutes', 'fps', 'quality', 'shots', 'record', 'every_ms'];
+const LIVE_INPUTS = ['aemu', 'offer', 'session', 'minutes', 'fps', 'quality', 'shots', 'record', 'every_ms'];
 const REPEATS = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['days', 'Days of the week']];
 const REPO_OPS = [['pull', 'Pull from GitHub'], ['push', 'Push to GitHub'], ['merge', 'Merge another branch into this one'], ['branch', 'Create a branch']];
 const UNITS = [['ms', 'milliseconds'], ['sec', 'seconds'], ['min', 'minutes'], ['hour', 'hours']];
@@ -382,7 +382,7 @@ function prepareEvent(ed, event) {
     made.supports = ['mode', 'minutes', 'fps', 'quality', 'shots', 'record'];
   } else {
     const spec = specFor(placeOf(ed, made), made.workflow);
-    made.supports = spec && liveCapable(spec) ? spec.inputs.map(input => input.name).filter(name => ['minutes', 'fps', 'quality', 'shots', 'record'].includes(name)) : (event.supports || []);
+    made.supports = spec && livePacked(spec) ? ['fps', 'quality', 'shots', 'record', 'aemu'] : spec && liveCapable(spec) ? spec.inputs.map(input => input.name).filter(name => ['minutes', 'fps', 'quality', 'shots', 'record'].includes(name)) : (event.supports || []);
     if (spec && liveCapable(spec)) for (const name of LIVE_INPUTS) delete made.inputs[name];
   }
   return made;

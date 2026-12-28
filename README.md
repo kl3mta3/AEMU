@@ -83,6 +83,23 @@ Open the **Action** dropdown. The repository's actions are listed there. Choose 
 
 An action can only be started this way if its file has a `workflow_dispatch` trigger and is on the repository's default branch. AEMU tells you when a chosen action is missing that trigger.
 
+### Use AEMU's options with your own action
+
+Video of the screen, screenshots and headless recording need AEMU's steps inside the action. Your own actions do not have them, so those three options are switched off until you add them.
+
+When you click **Start** on such an action, AEMU asks whether to run it as it is or add the options. You can also click **Add AEMU options to this action** at any time.
+
+1. Click **Add the options**. A window shows your action with every new line marked `+`. Nothing else in the file changes, and AEMU refuses to go on if it cannot be sure of that.
+2. Tick the jobs that should get the steps, and choose what each one shows: the machine's screen, an Android emulator or an iOS simulator.
+3. Click **Commit**. The change is held in AEMU and nothing has been sent to GitHub. **Undo** throws it away.
+4. Click **Push**. AEMU sends the change to the chosen branch as one commit.
+
+If GitHub refuses the push, usually because the branch is protected, **Push to a new branch** puts the change on a branch of its own for you to merge.
+
+What is added: one option named `aemu`, and four steps in each ticked job. Two at the start begin the screen capture, and two at the end save it as a build. The steps only run when AEMU starts the action with an option switched on. Started from GitHub, on a push, or from AEMU with the options off, they are skipped. A problem in AEMU's steps never fails your job.
+
+The capture lasts as long as the job does, so **Keep open** is not shown for these actions.
+
 ## Add a new action
 
 There are three ways:

@@ -187,7 +187,8 @@
 
       <fieldset id="app-options">
         <legend title="These are AEMU's own options. They stay the same whichever action you pick.">AEMU options</legend>
-        <p id="options-locked" class="muted" hidden>This action has no AEMU live step, so AEMU cannot show, record or photograph its screen. Those three options are switched off for it, whatever their ticks show. Downloading builds works with any action. To use them, run the AEMU session action or an action made for AEMU live view.</p>
+        <p id="options-locked" class="muted" hidden>This action has no AEMU live step, so AEMU cannot show, record or photograph its screen. Those three options are switched off for it, whatever their ticks show. Downloading builds works with any action. To use them, add AEMU's options to this action, or run the AEMU session action.</p>
+        <button id="options-add" hidden title="Shows exactly what AEMU would add to this action. Nothing changes until you commit and push it there.">Add AEMU options to this action</button>
         <label class="check" id="live-on-label"><input id="live-on" type="checkbox" checked> Video of the screen</label>
         <div class="pair" id="live-settings">
           <label title="How long the device stays on once its screen is up, from 1 to 30 minutes. You can stop it sooner from the live view. A longer time uses more of your minutes, multiplied by the Cost shown above.">Keep open (minutes)
@@ -333,6 +334,7 @@
 <script src="remote.js"></script>
 <script src="vault.js"></script>
 <script src="console.js"></script>
+<script src="liveadd.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

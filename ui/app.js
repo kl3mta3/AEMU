@@ -655,8 +655,20 @@ function liveWarning(family) {
   return notes.join(' ');
 }
 
+function livePacked(spec) {
+  return !!spec && !!spec.inputs && spec.inputs.some(input => input.name === 'aemu');
+}
+
 function liveCapable(spec) {
-  return !!spec && !!spec.inputs && ['offer', 'session'].every(name => spec.inputs.some(input => input.name === name));
+  return livePacked(spec) || (!!spec && !!spec.inputs && ['offer', 'session'].every(name => spec.inputs.some(input => input.name === name)));
+}
+
+async function liveAddStart() {
+  const file = $('workflow').value;
+  const pushed = await liveAddOpen(app.repo, file, $('branch').value);
+  if (!pushed) return;
+  app.specs.clear();
+  renderInputs();
 }
 
 function inputField(input) {
@@ -693,6 +705,7 @@ function renderInputs() {
   const liveBox = $('live-on');
   liveBox.disabled = !canLive;
   $('options-locked').hidden = canLive || isNew;
+  $('options-add').hidden = canLive || isNew || !picked || !picked.startable || !info || !info.canPush;
   $('live-on-label').title = canLive
     ? 'Live video of the machine\'s screen. After Start, click Open screen to watch it and to tap and type. With Headless ticked it is recorded to the build instead.'
     : 'This action has no AEMU live view step, so its screen cannot be shown. The AEMU session and actions made for AEMU live view support it.';
@@ -712,7 +725,7 @@ function renderInputs() {
     ? 'Saves pictures of the screen while the action runs and returns them as a build. It works with or without the live video, and costs the machine very little.'
     : 'This action has no AEMU step, so AEMU cannot take pictures of its screen.';
   $('shots-every-label').hidden = !canLive || !shotsBox.checked;
-  $('minutes').closest('label').hidden = false;
+  $('minutes').closest('label').hidden = livePacked(picked);
   $('live-settings').hidden = !canLive || !(liveBox.checked || shotsBox.checked);
   $('fps').closest('label').hidden = !showLive;
   $('app-options').hidden = isNew;
@@ -751,7 +764,7 @@ function renderInputs() {
       start.disabled = true;
       message = spec.error || 'This action cannot be started by hand. Its file needs a "workflow_dispatch" trigger.';
     } else {
-      const shown = liveCapable(spec) ? spec.inputs.filter(input => !['offer', 'session', 'minutes', 'fps', 'quality', 'shots', 'record', 'every_ms'].includes(input.name)) : spec.inputs;
+      const shown = liveCapable(spec) ? spec.inputs.filter(input => !['aemu', 'offer', 'session', 'minutes', 'fps', 'quality', 'shots', 'record', 'every_ms'].includes(input.name)) : spec.inputs;
       fill(box, shown.length ? shown.map(inputField) : h('p', { class: 'muted' }, 'This action has no options of its own.'));
     }
   }
@@ -1047,7 +1060,7 @@ function liveMessage(item, event) {
     const left = Math.max(0, message.left || 0);
     const speed = item.mbps ? ` · link about ${item.mbps >= 20 ? 'over 20' : item.mbps.toFixed(1)} Mbps` : '';
     liveSet(item, {
-      status: `Live · ${message.fps} of ${message.want} fps · ${message.w}×${message.h}${speed} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`,
+      status: `Live · ${message.fps} of ${message.want} fps · ${message.w}×${message.h}${speed} · ${left > 2700 ? 'until the action ends' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`}`,
       note: item.note.startsWith('Waiting for the screen') ? '' : item.note,
       playing: true,
       failed: false
@@ -1115,6 +1128,13 @@ async function start(button) {
 
     const inputs = {};
     let tries = 1;
+    const chosen = choice === app.state.sessionWorkflow ? null : app.specs.get(specKey(choice));
+    if (chosen && chosen.startable && !liveCapable(chosen) && app.info && app.info.canPush && localStorage.getItem(liveAddSkipKey(app.repo, choice)) !== '1') {
+      const answer = await liveAddAsk(app.repo, choice);
+      if (!answer) return;
+      if (answer === 'add') return void (await liveAddStart());
+    }
+    const packed = livePacked(chosen);
     if (choice === app.state.sessionWorkflow) {
       Object.assign(inputs, sessionInputs());
       inputs.mode = $('live-on').checked || $('shots-on').checked ? 'stream' : 'headless';
@@ -1139,7 +1159,13 @@ async function start(button) {
       }
     }
     const other = choice !== app.state.sessionWorkflow && liveCapable(app.specs.get(specKey(choice)));
-    if (other) {
+    if (packed) {
+      inputs.fps = $('fps').value;
+      inputs.quality = $('quality').value;
+      inputs.shots = $('shots-on').checked ? $('shots-every').value : '0';
+      inputs.record = $('live-on').checked && $('headless-on').checked ? '1' : '0';
+      tries = 4;
+    } else if (other) {
       const names = app.specs.get(specKey(choice)).inputs.map(input => input.name);
       if (names.includes('minutes')) inputs.minutes = String(Math.min(30, Math.max(1, parseInt($('minutes').value, 10) || 1)));
       if (names.includes('fps')) inputs.fps = $('fps').value;
@@ -1155,7 +1181,7 @@ async function start(button) {
       inputs.offer = made.offer;
     }
     try {
-      await dispatch({ repo: app.repo, workflow: choice, ref: $('branch').value, inputs }, tries);
+      await dispatch({ repo: app.repo, workflow: choice, ref: $('branch').value, inputs, pack: packed }, tries);
     } catch (error) {
       if (made) liveEnd(made.item);
       throw error;
@@ -2277,6 +2303,7 @@ $('shots-on').addEventListener('change', event => { localStorage.setItem('aemu-s
 $('shots-every').addEventListener('change', event => localStorage.setItem('aemu-shots-every', event.target.value));
 $('live-on').addEventListener('change', event => { localStorage.setItem('aemu-live', event.target.checked ? '1' : '0'); renderInputs(); });
 $('start').addEventListener('click', event => start(event.target));
+$('options-add').addEventListener('click', event => guard(event.target, liveAddStart));
 $('template-runner').addEventListener('change', renderCost);
 $('auto-download').checked = localStorage.getItem('aemu-auto-download') === '1';
 $('auto-download').addEventListener('change', event => localStorage.setItem('aemu-auto-download', event.target.checked ? '1' : '0'));
