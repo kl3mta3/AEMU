@@ -192,7 +192,7 @@ function runnerNode(runner) {
 
 function runnerForm() {
   const name = h('input', { placeholder: 'Home server' });
-  const address = h('input', { placeholder: 'https://runner.example.com or http://192.168.1.20:4790', spellcheck: 'false' });
+  const address = h('input', { placeholder: 'runner.example.com or 192.168.1.20:4790', spellcheck: 'false' });
   const how = h('select', { 'aria-label': 'Pair with' },
     h('option', { value: 'secret' }, 'The runner\'s secret'),
     h('option', { value: 'key' }, 'A device key from an AEMU that is already paired'),
@@ -202,6 +202,7 @@ function runnerForm() {
   const codeLabel = h('span', null);
   const help = h('p', { class: 'muted' });
   const made = h('div', null);
+  const problem = h('p', { class: 'error', role: 'alert', hidden: true });
   const generate = h('button', { onclick: click => guard(click.target, async () => {
     const found = await api('runnerSecret');
     code.value = found.secret;
@@ -227,14 +228,25 @@ function runnerForm() {
     h('p', { class: 'muted' }, 'A runner is an always-on copy of AEMU\'s engine that you host yourself, usually in Docker.'),
     h('label', null, 'Name', name),
     h('label', null, 'Address', address),
-    h('p', { class: 'muted' }, 'The address must start with https:// unless the runner is on this computer or your own network. Add the port after a colon if it has one.'),
+    h('p', { class: 'muted' }, 'AEMU uses https:// unless the runner is on this computer or your own network. Add the port after a colon if it has one.'),
     h('label', null, 'Pair with', how),
     h('label', null, codeLabel, h('div', { class: 'row secret-row' }, code, generate)),
     help,
     made,
+    problem,
     h('div', { class: 'row' },
       h('button', { class: 'primary', onclick: click => guard(click.target, async () => {
-        const paired = await api('runnerPair', { name: name.value.trim(), url: address.value.trim(), how: how.value, code: code.value.trim() });
+        fill(problem, 'Pairing...');
+        problem.className = 'muted';
+        problem.hidden = false;
+        let paired;
+        try {
+          paired = await api('runnerPair', { name: name.value.trim(), url: address.value.trim(), how: how.value, code: code.value.trim() });
+        } catch (error) {
+          fill(problem, error.message);
+          problem.className = 'error';
+          return;
+        }
         runnerPage.adding = false;
         runnerPage.list = await api('runnerList');
         await runnerAbout(paired);

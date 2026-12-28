@@ -22,7 +22,18 @@ fn private_host(host: &str) -> bool {
 }
 
 fn clean_address(given: &str) -> Res<String> {
-    let trimmed = given.trim().trim_end_matches('/');
+    let typed = given.trim().trim_end_matches('/');
+    if typed.is_empty() {
+        return Err(fail("Enter the runner's address, such as https://runner.example.com"));
+    }
+    let whole = if typed.contains("://") {
+        typed.to_string()
+    } else {
+        let host = typed.split('/').next().unwrap_or("");
+        let bare = host.rsplit_once(':').filter(|(_, port)| port.chars().all(|c| c.is_ascii_digit())).map(|(name, _)| name).unwrap_or(host);
+        format!("{}://{typed}", if private_host(bare) { "http" } else { "https" })
+    };
+    let trimmed = whole.as_str();
     let found = reqwest::Url::parse(trimmed).map_err(|_| fail("Enter the runner's address, such as https://runner.example.com"))?;
     let host = found.host_str().unwrap_or("");
     match found.scheme() {
