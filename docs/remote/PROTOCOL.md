@@ -52,7 +52,7 @@ After 10 failed handshakes from one address the PC refuses that address for 15 m
 
 WebSocket to the relay URL (`wss://HOST/relay`).
 
-1. Phone sends one text frame: `{"v":1,"role":"guest","room":"ROOM"}`.
+1. Phone sends one text frame: `{"v":1,"role":"guest","room":"ROOM"}`. It may add `"token":"..."`, up to about 12 KB in all. It is the proof of purchase. A runner's relay ignores it. The public relay checks it when its purchase check is on. It is either Apple's signed transaction as it is (the compact JWS from StoreKit 2), or JSON: `{"store":"apple","jws":"..."}` or `{"store":"google","data":"<the purchase's original JSON, unchanged>","signature":"<its signature>"}`. A refusal carries `error` and a `code`: `purchase_missing`, `purchase_expired`, `purchase_wrong`, `purchase_invalid` or `purchase_shared`. `connect()` in the reference client sends `options.token` there, on the relay route only.
    `ROOM` is the lowercase hex of `SHA-256("aemu room v1" || pairing key bytes)`.
 2. Relay answers with a text frame: `{"ok":true,"role":"guest","stun":"host:port"}`, or `{"error":"..."}` and closes. `stun` is optional.
    The error `That computer is not connected to this relay right now.` means the PC is off, has Remote control off, or uses another relay.
@@ -157,6 +157,19 @@ A phone can also pair with a runner directly, the same way a second computer doe
 Requests a runner accepts: `about`, `monitor`, `state`, `taskList`, `taskSave`, `taskDelete`, `taskCopy`, `taskRun`, `taskStop`, `savedList`, `notifyList`, `notifySave`, `notifyDelete`, `notifyTest`, `historyList`, `statsList`, `settingsGet`, `settingsSet`, `deviceList`, `deviceForget`, `jobStart`, `jobStatus`, `jobStop`, `cacheInfo`, `cacheClear`, `repoList`, `repoClone` (`{ repo }`, clones to the runner), and the repository family on the runner's own copies: `gitStatus`, `gitDiff`, `gitHistory`, `gitCommitDiff`, `gitCommit`, `gitUndo`, `gitPush`, `gitPull`, `gitFetch`, `gitCheckout`, `gitUnstash`, `gitBranchNew`, `gitBranchRename`, `gitBranchDelete`, `gitMerge`, `gitCompare`, `gitDiscard`, `gitAbort`, `gitRevert`, `gitBranchAt`, `gitTag`, `gitCheckoutCommit`, `gitCherryPick`, `gitReset`.
 
 A device added with a key cannot add or revoke devices, change the secret, lift blocks, or switch the relay. Wrong keys are rate limited per address, and repeat offenders are blocked.
+
+### Video relay for live screens
+
+A live screen is a separate WebRTC connection between the viewer and GitHub's machine. When no direct path exists it needs a relay (TURN). Only the viewer needs it; the machine does not.
+
+- Ask a runner: `POST {runner}/api/turnPass` returns `{ "urls": ["turn:host:3479?transport=udp"], "username": "...", "credential": "...", "minutes": 45 }`, or status 409 when the runner has no video relay or it is turned off.
+- Through a PC, or with the engine on the phone: the request `runnerTurn` asks each paired runner in turn and returns `{ "servers": [ { urls, username, credential, runner } ] }`, empty when none offers one.
+- Add those servers to `iceServers` when creating the viewer's `RTCPeerConnection`, before making the offer, so the relay addresses are in the offer. `liveOffer()` in `ui/app.js` does this.
+- A pass stops working after 45 minutes, and at once if the owner turns the video relay off.
+
+### Console
+
+`run` with `{ repo, id }` returns the run's jobs, each with `id`, `name`, `status`, `conclusion`, `runner`, `started`, `ended`, `url` and `steps` (`name`, `number`, `status`, `conclusion`, `started`, `ended`). `jobLog` with `{ repo, job }` returns `{ ready: false }` while the job is running, and `{ ready: true, text, cut, size }` once GitHub has released its console text. `ui/console.js` shows both.
 
 ## 7. What has and has not been tested
 

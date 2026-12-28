@@ -692,6 +692,7 @@ function renderInputs() {
   const canLive = isSession || liveCapable(picked);
   const liveBox = $('live-on');
   liveBox.disabled = !canLive;
+  $('options-locked').hidden = canLive || isNew;
   $('live-on-label').title = canLive
     ? 'Live video of the machine\'s screen. After Start, click Open screen to watch it and to tap and type. With Headless ticked it is recorded to the build instead.'
     : 'This action has no AEMU live view step, so its screen cannot be shown. The AEMU session and actions made for AEMU live view support it.';
@@ -839,9 +840,26 @@ function liveDraw() {
   screen.hidden = !item.playing;
 }
 
+function screenState(item) {
+  if (item.playing) return { text: 'Open screen', cls: 'screen-ready', title: 'The screen is up. Click to watch it.' };
+  if (item.failed) return { text: 'Screen not available', cls: 'screen-failed', title: 'The screen could not be shown. Click to see why.' };
+  return { text: 'Screen Starting', cls: 'screen-starting', title: 'The machine is still starting. You can open the screen now and wait there.' };
+}
+
+function screenPaint(button, state) {
+  button.classList.remove('screen-ready', 'screen-starting', 'screen-failed', 'primary');
+  button.classList.add(state.cls);
+  button.title = state.title;
+}
+
 function liveSet(item, changes) {
+  const before = screenState(item).cls;
   Object.assign(item, changes);
   if (liveShown === item) liveDraw();
+  if (screenState(item).cls !== before && lives.has(item.session)) {
+    renderOpenScreen();
+    renderRuns();
+  }
 }
 
 function liveEnd(item) {
@@ -867,7 +885,9 @@ function liveSend(message, item) {
 }
 
 async function liveOffer() {
-  const pc = new RTCPeerConnection({ iceServers: [{ urls: STUN }] });
+  const video = await Promise.race([api('runnerTurn').catch(() => ({ servers: [] })), new Promise(done => setTimeout(() => done({ servers: [] }), 7000))]);
+  const relays = (video.servers || []).map(each => ({ urls: each.urls, username: each.username, credential: each.credential }));
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: STUN }, ...relays] });
   const dc = pc.createDataChannel('aemu');
   dc.binaryType = 'arraybuffer';
   const bytes = crypto.getRandomValues(new Uint8Array(12));
@@ -883,6 +903,8 @@ async function liveOffer() {
     note: '',
     wait: 'Waiting for GitHub to start the machine. This usually takes under a minute.',
     playing: false,
+    failed: false,
+    relay: relays.length ? video.servers[0].runner : '',
     stream: null,
     quality: Number($('quality').value),
     mbps: 0,
@@ -906,7 +928,7 @@ async function liveOffer() {
   pc.onconnectionstatechange = () => {
     if (!lives.has(item.session)) return;
     if (pc.connectionState === 'failed') {
-      liveSet(item, { status: 'Could not connect.', playing: false, wait: 'A direct connection to the machine could not be made from this network. The run continues and its pictures are saved as a build.' });
+      liveSet(item, { status: 'Could not connect.', playing: false, failed: true, wait: item.relay ? `No connection to the machine could be made from this network, even through the video relay on ${item.relay}. Check that the relay's ports are open on that server. The run continues and its pictures are saved as a build.` : 'A direct connection to the machine could not be made from this network. This is common on mobile data. To watch from networks like this one, turn on the video relay on a runner of your own: in AEMU open Settings, Runners, Monitor. The run continues and its pictures are saved as a build.' });
     }
   };
   await pc.setLocalDescription(await pc.createOffer());
@@ -944,8 +966,24 @@ function renderOpenScreen() {
   const button = $('open-screen');
   const open = [...lives.values()];
   button.hidden = !open.length;
-  if (open.length === 1) button.textContent = `Open screen: ${open[0].label}`;
-  else if (open.length > 1) button.textContent = `Open a screen (${open.length} connected)`;
+  if (!open.length) return;
+  if (open.length === 1) {
+    const state = screenState(open[0]);
+    button.textContent = `${state.text}: ${open[0].label}`;
+    return void screenPaint(button, state);
+  }
+  const ready = open.filter(item => item.playing).length;
+  const starting = open.filter(item => !item.playing && !item.failed).length;
+  if (ready) {
+    button.textContent = `Open a screen (${ready} of ${open.length} ready)`;
+    screenPaint(button, { cls: 'screen-ready', title: 'At least one screen is up. Click to choose one.' });
+  } else if (starting) {
+    button.textContent = `Screens Starting (${open.length})`;
+    screenPaint(button, { cls: 'screen-starting', title: 'The machines are still starting. You can open a screen now and wait there.' });
+  } else {
+    button.textContent = `Screens not available (${open.length})`;
+    screenPaint(button, { cls: 'screen-failed', title: 'The screens could not be shown. Click to see why.' });
+  }
 }
 
 function liveWatch(item) {
@@ -953,7 +991,7 @@ function liveWatch(item) {
   item.timer = setTimeout(async () => {
     if (!lives.has(item.session) || !item.pc) return;
     if (Date.now() - item.since > 15 * 60 * 1000) {
-      return void liveSet(item, { status: 'The machine never answered.', wait: 'The machine did not answer within 15 minutes. Check the run in the list.' });
+      return void liveSet(item, { status: 'The machine never answered.', failed: true, wait: 'The machine did not answer within 15 minutes. Check the run in the list.' });
     }
     let found = null;
     try {
@@ -969,12 +1007,12 @@ function liveWatch(item) {
       try {
         await item.pc.setRemoteDescription(found.answer);
       } catch (error) {
-        liveSet(item, { status: 'Could not connect.', wait: `The connection details were not accepted: ${error.message}` });
+        liveSet(item, { status: 'Could not connect.', failed: true, wait: `The connection details were not accepted: ${error.message}` });
       }
       return;
     }
     if (found && found.ready && found.failed) {
-      return void liveSet(item, { status: 'Live view is off for this run.', wait: 'The machine could not set up the live view. The run continues and its pictures are saved as a build.' });
+      return void liveSet(item, { status: 'Live view is off for this run.', failed: true, wait: 'The machine could not set up the live view. The run continues and its pictures are saved as a build.' });
     }
     liveWatch(item);
   }, 4000);
@@ -1011,7 +1049,8 @@ function liveMessage(item, event) {
     liveSet(item, {
       status: `Live · ${message.fps} of ${message.want} fps · ${message.w}×${message.h}${speed} · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`,
       note: item.note.startsWith('Waiting for the screen') ? '' : item.note,
-      playing: true
+      playing: true,
+      failed: false
     });
   } else if (message.t === 'note') {
     liveSet(item, { note: message.s });
@@ -1123,7 +1162,7 @@ async function start(button) {
     }
     const shownName = $('workflow').selectedOptions[0] ? $('workflow').selectedOptions[0].textContent : choice;
     if (made) liveOpen(made.item, other ? shownName : inputs.label, other ? (/android/i.test(choice) ? 'android' : 'other') : inputs.family);
-    toast(watch ? 'Started. Click Open screen to watch it.' : 'Started. The run appears in the list within a few seconds.');
+    toast(watch ? 'Started. The screen button turns green when the screen is up; you can click it before then to wait there.' : 'Started. The run appears in the list within a few seconds.');
     app.watchUntil = Date.now() + 90000;
     setTimeout(() => loadRuns().catch(() => {}), 3000);
   });
@@ -1395,10 +1434,11 @@ function runMenu(event, run) {
   const left = waiting(run);
   const saved = (run.artifacts || []).find(artifact => app.saved.has(artifact.id));
   popMenu(event, [
-    liveFor(run.id) ? ['Open screen', () => liveShow(liveFor(run.id))] : false,
+    liveFor(run.id) ? [screenState(liveFor(run.id)).text, () => liveShow(liveFor(run.id))] : false,
     ['Download builds', async () => { const total = await saveRun(run); toast(`Saved ${plural(left.length, 'build')} (${size(total)}).`); renderRuns(); }, !left.length],
     ['Show downloaded build in folder', () => api('reveal', { file: app.saved.get(saved.id) }), !saved],
     null,
+    ['Console', () => openConsole(run)],
     ['View on GitHub', () => openExternal(run.url)],
     ['Copy link', () => copyText(run.url, 'Link')],
     null,
@@ -1494,8 +1534,9 @@ function renderRuns() {
           ),
           runButton(run),
           liveFor(run.id)
-            ? h('button', { class: 'primary', onclick: event => { event.stopPropagation(); liveShow(liveFor(run.id)); } }, 'Open screen')
+            ? h('button', { class: screenState(liveFor(run.id)).cls, title: screenState(liveFor(run.id)).title, onclick: event => { event.stopPropagation(); liveShow(liveFor(run.id)); } }, screenState(liveFor(run.id)).text)
             : null,
+          h('button', { title: 'Shows this run\'s jobs and steps as they happen, and each job\'s console text when it finishes. Works with any action.', onclick: event => { event.stopPropagation(); openConsole(run); } }, 'Console'),
           run.status !== 'completed'
             ? h('button', {
                 title: 'Stops this run on GitHub so it stops using minutes.',

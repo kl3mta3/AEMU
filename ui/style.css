@@ -283,3 +283,8 @@ label.check > input { display: inline-block; width: auto; margin: 0; flex: none;
 #app-options label.off { opacity: 0.55; }
 #app-options .pair { margin-top: 6px; }
 #open-screen { margin-top: 8px; width: 100%; }
+button.screen-starting { background: var(--warn); border-color: var(--warn); color: #1c1503; font-weight: 600; }
+button.screen-starting:hover { filter: brightness(1.08); border-color: var(--warn); }
+button.screen-ready { background: var(--good); border-color: var(--good); color: #04170d; font-weight: 600; }
+button.screen-ready:hover { filter: brightness(1.08); border-color: var(--good); }
+button.screen-failed { font-weight: 600; }

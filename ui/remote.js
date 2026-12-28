@@ -91,6 +91,13 @@ function drawRemote() {
             h('label', { class: 'remote-check' }, always, h('span', null, 'Always use my private relay (skip the local and direct tries)'))
           ) : null,
           !owned.length ? h('p', { class: 'muted' }, 'To use your own relay, pair a runner with its secret in the Runners tab. Every runner can act as a relay.') : null,
+          state.relay !== 'private' && state.publicReady ? h('label', null, 'Access key for the public relay (leave empty unless you were given one)',
+            h('div', { class: 'row secret-row' },
+              h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: state.hasRelayKey ? 'A key is saved. Type a new one to replace it.' : 'No key', 'aria-label': 'Access key for the public relay' }),
+              h('button', { onclick: click => guard(click.target, async () => { const box = click.target.parentElement.querySelector('input'); await remoteSet({ relayKey: box.value.trim() }); toast(box.value.trim() ? 'Access key saved.' : 'Access key removed.'); }) }, 'Save'),
+              state.hasRelayKey ? h('button', { onclick: click => guard(click.target, async () => { await remoteSet({ relayKey: '' }); toast('Access key removed.'); }) }, 'Remove') : null
+            )
+          ) : null,
           h('p', { class: 'runner-status' }, relayLine),
           h('p', { class: 'muted' }, 'A phone tries the local network first, then a direct connection. If that has not worked after 3 seconds it also connects through the relay, and moves to the direct connection if that comes up later.'),
           h('label', null, 'Folder where phones may put newly cloned repositories',
@@ -122,6 +129,14 @@ function drawRemote() {
   );
 }
 
+function remoteLeave() {
+  clearInterval(remotePage.timer);
+  remotePage.timer = 0;
+  remotePage.panel = null;
+  remotePage.adding = false;
+  remotePage.invite = null;
+}
+
 async function renderRemote(panel) {
   remotePage.panel = panel;
   fill(panel, h('p', { class: 'muted settings-wait', role: 'status' }, 'Loading...'));
@@ -136,7 +151,9 @@ async function renderRemote(panel) {
     if (!panel.isConnected || remotePage.panel !== panel) return void clearInterval(remotePage.timer);
     if (document.activeElement && panel.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
     try {
-      remotePage.state = await api('hostGet');
+      const found = await api('hostGet');
+      if (remotePage.panel !== panel) return;
+      remotePage.state = found;
       drawRemote();
     } catch (error) {}
   }, 4000);

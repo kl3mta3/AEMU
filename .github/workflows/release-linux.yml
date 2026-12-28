@@ -1,0 +1,149 @@
+name: Linux build
+
+on:
+  workflow_dispatch:
+    inputs:
+      attach:
+        description: Add this build to a release
+        type: boolean
+        default: true
+      tag:
+        description: Release to add it to (leave empty for the release of this version)
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: linux-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Build for Linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Read the version
+        id: version
+        env:
+          GIVEN_TAG: ${{ inputs.tag }}
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ -z "$version" ]; then
+            echo "::error::No version was found in src-tauri/tauri.conf.json"
+            exit 1
+          fi
+          tag="${GIVEN_TAG:-v$version}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Building AEMU $version for the release $tag"
+
+      - name: Check the release exists
+        if: ${{ inputs.attach }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::There is no release named $tag. Run the Windows build with 'Publish this build as a release' ticked first, or enter the name of an existing release."
+            exit 1
+          fi
+
+      - name: Install what the build needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev build-essential pkg-config cmake perl curl wget file patchelf
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Keep the Rust build between runs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install the build tools
+        run: npm ci
+
+      - name: Build AEMU
+        run: npm run build
+
+      - name: Collect the files
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          mkdir -p out
+          found=0
+          for file in src-tauri/target/release/bundle/deb/*.deb; do
+            [ -e "$file" ] && cp "$file" "out/AEMU_${version}_amd64.deb" && found=1
+          done
+          for file in src-tauri/target/release/bundle/rpm/*.rpm; do
+            [ -e "$file" ] && cp "$file" "out/AEMU_${version}_x86_64.rpm" && found=1
+          done
+          for file in src-tauri/target/release/bundle/appimage/*.AppImage; do
+            [ -e "$file" ] && cp "$file" "out/AEMU_${version}_x86_64.AppImage" && found=1
+          done
+          if [ "$found" = "0" ]; then
+            echo "::error::The build finished but produced no Linux packages."
+            exit 1
+          fi
+          ls -l out
+          {
+            echo "### AEMU ${version} for Linux"
+            echo ""
+            echo "| File | Size |"
+            echo "|---|---|"
+            for file in out/*; do
+              echo "| $(basename "$file") | $(du -h "$file" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the files with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: AEMU-${{ steps.version.outputs.version }}-linux
+          path: out/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Add the files to the release
+        if: ${{ inputs.attach }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          version="${{ steps.version.outputs.version }}"
+          gh release upload "$tag" out/* --clobber
+          gh release view "$tag" --json body --jq .body > notes.md
+          if ! grep -q "AEMU_${version}_amd64.deb" notes.md; then
+            python3 - "$version" <<'PY'
+          import sys
+          version = sys.argv[1]
+          text = open("notes.md", encoding="utf-8").read().rstrip("\n")
+          lines = [
+              "- **Linux, Debian and Ubuntu:** `AEMU_%s_amd64.deb`." % version,
+              "- **Linux, Fedora and openSUSE:** `AEMU_%s_x86_64.rpm`." % version,
+              "- **Linux, any distribution:** `AEMU_%s_x86_64.AppImage`. Make it executable, then run it." % version,
+          ]
+          marker = "\n## Changes"
+          block = "\n".join(lines)
+          if marker in text:
+              head, tail = text.split(marker, 1)
+              text = head.rstrip("\n") + "\n" + block + "\n" + marker + tail
+          else:
+              text = text + "\n\n## Linux downloads\n\n" + block
+          open("notes.md", "w", encoding="utf-8").write(text + "\n")
+          PY
+            gh release edit "$tag" --notes-file notes.md
+          fi
+          echo "Added to: $(gh release view "$tag" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"

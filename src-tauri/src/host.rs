@@ -125,7 +125,7 @@ fn relay_choice(core: &Core) -> (String, String, String) {
     if PUBLIC_RELAY.is_empty() {
         (String::new(), String::new(), String::new())
     } else {
-        ("public".into(), PUBLIC_RELAY.trim_end_matches('/').to_string(), String::new())
+        ("public".into(), PUBLIC_RELAY.trim_end_matches('/').to_string(), core.store.load("remote.relaykey").unwrap_or_default())
     }
 }
 
@@ -195,6 +195,11 @@ pub async fn call(name: &str, body: Value) -> Res {
         "hostSet" => {
             let Some(given) = body.as_object() else { return Err(fail("Nothing to change")) };
             for (key, value) in given {
+                if key == "relayKey" {
+                    let Some(entered) = value.as_str().map(str::trim).filter(|entered| entered.len() <= 200) else { return Err(fail("That access key is too long")) };
+                    core.store.save("remote.relaykey", if entered.is_empty() { None } else { Some(entered) });
+                    continue;
+                }
                 let (store, ok) = match key.as_str() {
                     "on" => ("remoteOn", value.is_boolean()),
                     "always" => ("remoteAlways", value.is_boolean()),
@@ -313,6 +318,7 @@ fn state(host: &Host) -> Value {
         "always": setting_bool(core, "remoteAlways"),
         "folder": folder_of(core).to_string_lossy(),
         "publicReady": !PUBLIC_RELAY.is_empty(),
+        "hasRelayKey": core.store.load("remote.relaykey").is_some(),
         "using": kind,
         "relayState": relay_state,
         "relayProblem": problem,

@@ -1,0 +1,151 @@
+name: Windows build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish this build as a release
+        type: boolean
+        default: false
+      prerelease:
+        description: Mark the release as a pre-release
+        type: boolean
+        default: false
+      notes:
+        description: Extra text for the top of the change log (optional)
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Build for Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ -z "$version" ]; then
+            echo "::error::No version was found in src-tauri/tauri.conf.json"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Building AEMU $version"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Keep the Rust build between runs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install the build tools
+        run: npm ci
+
+      - name: Build AEMU
+        run: npm run build
+
+      - name: Collect the files
+        id: files
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          mkdir -p out
+          cp src-tauri/target/release/aemu.exe "out/AEMU_${version}_x64.exe"
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe "out/AEMU_${version}_x64-setup.exe"
+          cp src-tauri/target/release/bundle/msi/*.msi "out/AEMU_${version}_x64.msi"
+          ls -l out
+          {
+            echo "### AEMU ${version} for Windows"
+            echo ""
+            echo "| File | Size |"
+            echo "|---|---|"
+            for file in out/*; do
+              echo "| $(basename "$file") | $(du -h "$file" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the files with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: AEMU-${{ steps.version.outputs.version }}-windows
+          path: out/*
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Write the change log
+        if: ${{ inputs.release }}
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          version="${{ steps.version.outputs.version }}"
+          previous=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -n 1 || true)
+          {
+            if [ -n "$NOTES" ]; then
+              echo "$NOTES"
+              echo ""
+            fi
+            echo "## Downloads"
+            echo ""
+            echo "- **Windows installer:** \`AEMU_${version}_x64-setup.exe\`. Installs AEMU and adds it to the Start menu."
+            echo "- **Windows, no install:** \`AEMU_${version}_x64.exe\`. Run it from anywhere."
+            echo "- **Windows MSI:** \`AEMU_${version}_x64.msi\`. For managed PCs."
+            echo ""
+            echo "## Changes"
+            echo ""
+            if [ -n "$previous" ]; then
+              echo "Since $previous:"
+              echo ""
+              git log --no-merges --pretty='- %s (%h)' "$previous..HEAD"
+            else
+              echo "First release."
+              echo ""
+              git log --no-merges --pretty='- %s (%h)' -n 50
+            fi
+          } > changelog.md
+          cat changelog.md
+          cat changelog.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish the release
+        if: ${{ inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          version="${{ steps.version.outputs.version }}"
+          flags=()
+          if [ "${{ inputs.prerelease }}" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "The release $tag already exists. Replacing its Windows files and its change log."
+            gh release upload "$tag" out/* --clobber
+            gh release edit "$tag" --notes-file changelog.md "${flags[@]}"
+          else
+            gh release create "$tag" out/* --title "AEMU $version" --notes-file changelog.md --target "$GITHUB_SHA" "${flags[@]}"
+          fi
+          echo "Published: $(gh release view "$tag" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"

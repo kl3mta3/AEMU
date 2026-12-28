@@ -18,6 +18,7 @@ const files = [
     ['src-tauri/src/schedule.rs', 'engine/src/schedule.rs'],
     ['workflows/aemu-session.yml', 'workflows/aemu-session.yml'],
     ['workflows/aemu_stream.py', 'workflows/aemu_stream.py'],
+    ['assets/email-banner.jpg', 'assets/email-banner.jpg'],
 ];
 
 if (!existsSync(join(target, 'Cargo.toml'))) {

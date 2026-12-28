@@ -168,6 +168,18 @@ function drawMonitor(view) {
         await view.call('relaySet', { on: !data.relay.on });
       }) }, data.relay.on ? 'Turn the relay off' : 'Turn the relay on') : null
     ) : null,
+    data.video ? h('div', { class: 'spread' },
+      h('span', null, !data.video.ready
+        ? 'Video relay: not set up. It lets you watch a live screen from networks where a direct connection fails, such as mobile data. See the runner\'s README.'
+        : data.video.on
+          ? `Video relay: on · ${data.video.host}, UDP port ${data.video.port} and ports ${data.video.low} to ${data.video.high}. Video that passes through it uses this server\'s data.`
+          : 'Video relay: off. Live screens can only connect directly.'),
+      owner && data.video.ready ? h('button', { onclick: click => view.act(click.target, async () => {
+        if (!data.video.on && !(await ask(`Turn the video relay on for ${runner.name}? Live screens that cannot connect directly will pass their video through this server, which uses its data allowance.`, 'Turn it on'))) return;
+        if (data.video.on && !(await ask(`Turn the video relay off on ${runner.name}? New live screens can no longer use it from this moment. Ones already passing through it end within about 10 minutes.`, 'Turn it off'))) return;
+        await view.call('turnSet', { on: !data.video.on });
+      }) }, data.video.on ? 'Turn the video relay off' : 'Turn the video relay on') : null
+    ) : null,
     (data.blocked || []).length ? h('p', { class: 'muted' }, 'Addresses blocked from pairing after too many wrong tries:') : h('p', { class: 'muted' }, 'No addresses are blocked from pairing.'),
     h('ul', { class: 'history' }, (data.blocked || []).map(item => h('li', null, h('div', { class: 'spread' },
       h('span', null, h('strong', null, item.ip), h('span', { class: 'muted' }, ` · ${item.long ? 'blocked for 6 hours' : 'blocked for 15 minutes'}, until ${new Date(item.until).toLocaleTimeString()}`)),

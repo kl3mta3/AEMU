@@ -132,17 +132,19 @@ export async function connectLocal(pairing, host, port) {
   return session;
 }
 
-export async function connectRelay(pairing, url) {
+export async function connectRelay(pairing, url, token) {
   const ws = await socket(url);
   const said = [];
   let waiter = null;
   ws.onmessage = event => { if (waiter) { const take = waiter; waiter = null; take(event.data); } else said.push(event.data); };
   const next = () => said.length ? Promise.resolve(said.shift()) : new Promise((ok, bad) => { waiter = ok; setTimeout(() => bad(new Error('The relay did not answer in time')), 20000); });
-  ws.send(JSON.stringify({ v: 1, role: 'guest', room: await roomOf(pairing.key) }));
+  const hello = { v: 1, role: 'guest', room: await roomOf(pairing.key) };
+  if (token) hello.token = token;
+  ws.send(JSON.stringify(hello));
   const first = JSON.parse(await next());
-  if (first.error) { ws.close(); throw new Error(first.error); }
+  if (first.error) { ws.close(); throw Object.assign(new Error(first.error), { code: first.code || '' }); }
   const second = JSON.parse(await next());
-  if (!second.ready) { ws.close(); throw new Error(second.error || 'The PC did not answer through the relay'); }
+  if (!second.ready) { ws.close(); throw Object.assign(new Error(second.error || 'The PC did not answer through the relay'), { code: second.code || '' }); }
   const session = new Session(pairing, bytes => ws.send(bytes), 'relay');
   session.stun = first.stun ? [`stun:${first.stun}`] : [];
   ws.onmessage = event => { if (typeof event.data !== 'string') session.feed(event.data); };
@@ -198,7 +200,7 @@ export async function connect(pairing, options = {}) {
     }
   }
   if (!relay) throw new Error(`The PC could not be reached. ${tried.join('; ')}`);
-  const through = await connectRelay(pairing, relay);
+  const through = await connectRelay(pairing, relay, options.token);
   if (info.always || typeof RTCPeerConnection === 'undefined') return through;
   through.upgrade = connectDirect(pairing, through, options.stun).catch(() => null);
   const fast = await Promise.race([through.upgrade, new Promise(done => setTimeout(() => done(null), options.directWait || 3000))]);

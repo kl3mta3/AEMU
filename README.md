@@ -223,7 +223,7 @@ A computer paired with the secret is in charge of the runner. Click **Add a devi
 
 **Monitor**
 
-Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, turn the runner's relay on or off, and see or lift pairing blocks. Making and editing tasks stays in the Schedule tab.
+Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, turn the runner's relay and its video relay on or off, and see or lift pairing blocks. Making and editing tasks stays in the Schedule tab.
 
 **Use it in a Scheduled Task**
 
@@ -250,10 +250,34 @@ On a runner, script events run on the server, repository events use the runner's
 | `AEMU_PAIR_WRONG_TRIES` | Wrong tries before an address is blocked (default 10). Raise it while testing |
 | `AEMU_STUN_PORT` | UDP port for direct-connection checks (default 3478; 0 turns them off) |
 | `AEMU_STUN_HOST` | Name or address phones are told to use for those checks. Needed when the runner's domain goes through a proxy such as Cloudflare |
+| `AEMU_TURN_HOST` | Turns the video relay on as an option: a name or address that points straight at the runner, not through a proxy. See the runner's README |
+| `AEMU_TURN_PORT` | UDP port the video relay listens on (default 3479) |
+| `AEMU_TURN_PORTS` | UDP port range it hands out for video, as `low-high` (default `49160-49200`) |
 | `AEMU_RELAY_KB_PER_SECOND` | Speed cap for each relayed link, each way (default 2048) |
 | `AEMU_PROXIES` | How many proxies sit in front of the runner, so limits count the real visitor. Leave it unset: the runner measures it on start by calling its own public address, and the log says what it found. Set it only to fix the number by hand |
 | `AEMU_PUBLIC_URL` | The runner's public address, used for that measuring. On Coolify it is found automatically |
 | `AEMU_EXTRA_CA` | Path to an extra certificate to trust, for networks that inspect HTTPS |
+
+## Building and releasing from GitHub
+
+Two workflows in `.github/workflows` build AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
+
+**Windows build** (`release-windows.yml`)
+
+- Builds the installer, the MSI and the plain `.exe`, and keeps them with the run for 14 days.
+- Tick **Publish this build as a release** to create a release named after the version in `src-tauri/tauri.conf.json`, such as `v0.1.0`, with those three files attached.
+- The release gets a change log: what each download is, then every commit since the previous release. Text you type in **Extra text** goes at the top.
+- If a release for that version already exists, its Windows files and change log are replaced. Change the version number to make a new release.
+
+**Linux build** (`release-linux.yml`)
+
+- Builds a `.deb`, an `.rpm` and an AppImage, and keeps them with the run for 14 days.
+- With **Add this build to a release** ticked, it attaches them to the release for this version and adds them to its list of downloads. Leave the release name empty to use this version's release, or type another one.
+- Run the Windows build with the release box ticked first, so the release exists.
+
+## Console
+
+Every run in the list has a **Console** button, whatever action it came from. It shows the run's jobs and their steps as they start, pass or fail, with how long each took, and updates every few seconds while the run is going. When a job finishes, its full console text appears: commands, groups, warnings and errors are marked, and **Go to the first error** jumps to where it went wrong. GitHub only releases a job's console text when that job ends, so while a job is running you see its steps, not its lines.
 
 ## Secrets and variables
 
@@ -289,6 +313,10 @@ What you can do in AEMU: start and watch sessions, manage the schedule, work wit
 
 Everything is encrypted between the phone and the PC with a key they swap in the pairing code. A relay passes the data along and cannot read it.
 
+**Watching a live screen away from home**
+
+A live screen connects your viewer straight to GitHub's machine. On some networks, mobile data above all, no direct path exists and the screen cannot connect. A runner of your own can carry the video instead: set up its video relay (see the runner's README), then turn it on in the runner's Monitor. AEMU uses it automatically for any live screen that cannot connect directly. The public relay does not carry video.
+
 **Relay**
 
 - **Public relay:** used unless you choose otherwise. This copy of AEMU says so on the Remote control page if no public relay has been set up in it yet.
@@ -301,7 +329,7 @@ Everything is encrypted between the phone and the PC with a key they swap in the
 Click **Settings** at the top right.
 
 - **General:** what to do with a task that was missed while AEMU was closed (skip it, run it at the next start, or skip it and notify you), starting AEMU with the computer, your editor, the downloads folder, and the default frame rate and quality.
-- **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Telegram, ntfy, Pushover, a webhook or a desktop notice. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message.
+- **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Telegram, ntfy, Pushover, a webhook or a desktop notice. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message. Emails are sent as a styled message with the AEMU banner, a coloured label for the kind of event, the details, and a button to the repository on GitHub when one is named. A plain-text copy is included for mail apps that do not show styled mail.
 - **Runners:** pair, check, sign in, monitor and remove runners, add devices to them, and revoke a device from one runner or from all of them.
 - **Remote control:** let paired phones control AEMU on this PC, choose the relay, and pair or revoke phones.
 - **Authorised devices:** phones and tablets paired with this computer, with **Revoke**. This stays empty until the mobile app exists.

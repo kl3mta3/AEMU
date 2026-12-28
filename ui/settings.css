@@ -138,3 +138,25 @@
 .vault-form { padding: 12px; margin: 8px 0; }
 .vault-form textarea { width: 100%; font-family: Consolas, "Cascadia Mono", monospace; }
 .window-mode #open-vault { display: none; }
+.console .panel { width: min(1100px, 96vw); height: 90vh; display: flex; flex-direction: column; }
+.console .spread { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.console .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.console-grid { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 12px; flex: 1; min-height: 0; }
+.console-jobs { overflow-y: auto; border-right: 1px solid var(--line); padding-right: 10px; }
+.console-pick { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; background: transparent; border-color: transparent; padding: 7px 8px; flex-wrap: wrap; }
+.console-job.on .console-pick { background: #1b2232; border-color: #2c3650; }
+.console-name { font-weight: 600; overflow-wrap: anywhere; }
+.console-steps { list-style: none; margin: 4px 0 10px 8px; padding: 0; font-size: 12px; }
+.console-steps li { display: flex; align-items: center; gap: 6px; padding: 3px 0; overflow-wrap: anywhere; }
+.console-steps li.failure span:nth-child(2) { color: var(--bad); }
+.console-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.console-log { flex: 1; min-height: 0; overflow: auto; margin: 8px 0 0; padding: 10px 12px; background: #0a0d13; border: 1px solid var(--line); border-radius: 8px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.console-group { color: #8ab4ff; font-weight: 600; }
+.console-command { color: #7fe3d4; }
+.console-error { color: var(--bad); font-weight: 600; }
+.console-warning { color: var(--warn); }
+.console-notice, .console-debug { color: var(--muted); }
+@media (max-width: 760px) {
+  .console-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .console-jobs { border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; max-height: 32vh; }
+}

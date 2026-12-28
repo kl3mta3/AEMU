@@ -117,6 +117,8 @@
 
   const show = name => {
     page.tab = TABS.some(([id]) => id === name) ? name : 'general';
+    if (typeof remoteLeave === 'function') remoteLeave();
+    if (typeof runnerPage !== 'undefined') runnerPage.panel = null;
     page.seq += 1;
     for (const [id] of TABS) {
       const on = id === page.tab;
@@ -126,7 +128,7 @@
     }
     el.panel.setAttribute('aria-labelledby', `settings-tab-${page.tab}`);
     if (page.tab === 'general') load(() => api('settingsGet'), renderGeneral);
-    else if (page.tab === 'devices') load(() => api('deviceList'), renderDevices);
+    else if (page.tab === 'devices') load(() => api('hostGet').then(found => found.phones), renderDevices);
     else if (page.tab === 'runners') renderRunners(el.panel);
     else if (page.tab === 'remote') renderRemote(el.panel);
     else if (page.nodes.some(node => node.dirty)) renderNotifications();
@@ -552,7 +554,7 @@
     const devices = Array.isArray(list) ? list : [];
     if (!devices.length) {
       fill(el.panel, card('Authorised devices',
-        h('p', { class: 'muted' }, 'No devices are paired. Phones and tablets you pair with this computer will be listed here, and you can revoke them at any time.')
+        h('p', { class: 'muted' }, 'No phones or tablets are paired with this computer. To pair one, open the Remote control tab, turn remote control on and click +. Devices paired with a runner are listed on that runner, in the Runners tab.')
       ));
       return;
     }
@@ -560,11 +562,11 @@
       h('ul', { class: 'settings-devices' }, devices.map(device => h('li', null,
         h('div', { class: 'settings-device' },
           h('strong', null, device.name || 'Unnamed device'),
-          h('span', { class: 'muted' }, `Added ${when(device.added)} \u00B7 Last used ${when(device.last)}`)
+          h('span', { class: 'muted' }, device.state === 'waiting' ? `Waiting for the phone to scan its code \u00B7 Added ${when(device.added)}` : `Added ${when(device.added)} \u00B7 Last used ${device.last ? when(device.last) : 'never'}`)
         ),
         h('button', { type: 'button', onclick: event => guard(event.currentTarget, async () => {
-          if (!(await ask(`Revoke "${device.name || 'this device'}"? It will not be able to connect to this computer until it is paired again.`, 'Revoke'))) return;
-          await api('deviceRevoke', { id: device.id });
+          if (!(await ask(`Revoke "${device.name || 'this device'}"? Its connection is cut straight away, and it cannot connect to this computer until it is paired again.`, 'Revoke'))) return;
+          await api('hostRevoke', { id: device.id });
           toast('Device revoked.');
           if (isOpen() && page.tab === 'devices') show('devices');
         }) }, 'Revoke')
