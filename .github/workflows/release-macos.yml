@@ -183,7 +183,6 @@ jobs:
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       MAC_BUNDLE_ID: ${{ vars.MAC_BUNDLE_ID || 'app.aemu.ios' }}
-      SIGN_DIR: ${{ runner.temp }}/aemu-sign
     steps:
       - name: Check the settings this build needs
         env:
@@ -199,6 +198,7 @@ jobs:
             exit 1
           fi
           echo "Building for the bundle ID $MAC_BUNDLE_ID"
+          echo "SIGN_DIR=$RUNNER_TEMP/aemu-sign" >> "$GITHUB_ENV"
 
       - name: Check out
         uses: actions/checkout@v4
