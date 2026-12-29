@@ -113,6 +113,9 @@
 .modal.monitor .panel { width: min(760px, 94vw); max-height: 90vh; }
 .monitor h3 { margin: 18px 0 6px; font-size: 14px; }
 .monitor .spread h3 { margin: 18px 0 6px; }
+.monitor .video-set { display: flex; align-items: center; gap: 8px; flex: none; }
+.monitor .video-set .video-host { width: 230px; margin: 0; }
+.monitor .spread > button { flex: none; }
 .monitor .spread { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .monitor .row { display: flex; gap: 6px; flex-wrap: wrap; }
 .monitor li.off strong { opacity: 0.6; }

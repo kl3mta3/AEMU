@@ -199,6 +199,19 @@ function taskState(task) {
   return ['', 'Has not run yet'];
 }
 
+async function sendToRunner(task, plain, runner) {
+  if (task.events.some(event => event.type === 'runner')) {
+    return void toast('This task already has a Runner block in it. Open it and move the block\'s events out first, or send them from the editor.', true);
+  }
+  const scripts = task.events.some(event => event.type === 'script');
+  if (!(await ask(`Send "${task.name}" to ${runner.name}? The task moves there: the runner keeps its schedule and runs it even when this PC is off, and it is removed from this PC.${scripts ? ' Its scripts will run on the runner, not on this PC.' : ''}`, 'Send'))) return;
+  await api('runnerSend', { id: runner.id, task: { ...plain, id: '' } });
+  await api('taskDelete', { id: task.id });
+  toast(`"${task.name}" now runs on ${runner.name}.`);
+  await scheduleLoad();
+  taskChanged();
+}
+
 function taskMenu(event, task) {
   const busy = sched.running.includes(task.key);
   const where = task.runnerId ? ` on ${task.runnerName}` : '';
@@ -215,6 +228,7 @@ function taskMenu(event, task) {
     [task.enabled ? 'Turn off' : 'Turn on', async () => { await taskApi(task, 'taskSave', { task: { ...plain, enabled: !task.enabled } }); await scheduleLoad(); taskChanged(); }],
     !task.runnerId && task.origin !== 'desktop' && !task.confirmed ? ['Allow its scripts on this PC', async () => { if (await ask(`"${task.name}" was made on another device. Allow its script events to run on this PC?`, 'Allow')) { await api('taskConfirm', { id: task.id }); await scheduleLoad(); } }] : false,
     ['Show past runs', () => showHistory(task)],
+    ...(!task.runnerId && (sched.runners || []).length ? [null, ...sched.runners.map(runner => [`Send to ${runner.name}`, () => sendToRunner(task, plain, runner), busy])] : []),
     null,
     [task.runnerId ? 'Remove from the runner' : 'Delete', async () => {
       if (!(await ask(`Delete the Scheduled Task "${task.name}"${where}? This cannot be undone.`, 'Delete'))) return;
@@ -240,19 +254,29 @@ function nextText(task) {
 }
 
 function taskTab() {
-  return localStorage.getItem('aemu-task-tab') === 'saved' ? 'saved' : 'scheduled';
+  const kept = localStorage.getItem('aemu-task-tab');
+  if (kept === 'runner' && (sched.runners || []).length) return 'runner';
+  return kept === 'saved' ? 'saved' : 'scheduled';
 }
 
 function renderTaskList() {
   const all = shownTasks();
   const tab = taskTab();
-  const count = { scheduled: all.filter(task => task.timed !== false).length, saved: all.filter(task => task.timed === false).length };
-  fill($('task-tabs'), [['scheduled', 'On the schedule', 'Tasks that run at a date and time. They appear on the calendar.'], ['saved', 'Saved tasks', 'Tasks with no date and time. They run when you start them, when a webhook calls, or when something happens on GitHub.']].map(([id, label, tip]) =>
+  const hasRunners = (sched.runners || []).length > 0;
+  const mine = hasRunners ? all.filter(task => !task.runnerId) : all;
+  const away = hasRunners ? all.filter(task => task.runnerId) : [];
+  const count = { scheduled: mine.filter(task => task.timed !== false).length, saved: mine.filter(task => task.timed === false).length, runner: away.length };
+  const tabs = [['scheduled', 'On the schedule', 'Tasks that run at a date and time. They appear on the calendar.'], ['saved', 'Saved tasks', 'Tasks with no date and time. They run when you start them, when a webhook calls, or when something happens on GitHub.']];
+  if (hasRunners) tabs.push(['runner', sched.runners.length === 1 ? 'Runner' : 'Runners', 'Tasks that live on your runners. A runner keeps their schedule and runs them even when this PC is off. Right-click one to edit it or remove it from the runner.']);
+  $('task-tabs').classList.toggle('three', hasRunners);
+  fill($('task-tabs'), tabs.map(([id, label, tip]) =>
     h('button', { role: 'tab', class: tab === id ? 'on' : '', 'aria-selected': String(tab === id), title: tip, onclick: () => { localStorage.setItem('aemu-task-tab', id); renderTaskList(); } }, `${label} (${count[id]})`)));
-  const tasks = all.filter(task => (tab === 'saved') === (task.timed === false)).sort((a, b) => (a.next || Infinity) - (b.next || Infinity) || a.name.localeCompare(b.name));
-  const none = tab === 'saved'
-    ? 'No saved tasks. A task is saved here, off the schedule, when "At a date and time" is unticked, or when you choose "Remove from the schedule".'
-    : count.saved ? 'Nothing is on the schedule. Your tasks are under Saved tasks.' : 'No Scheduled Tasks yet.';
+  const tasks = (tab === 'runner' ? away : mine.filter(task => (tab === 'saved') === (task.timed === false))).sort((a, b) => (a.next || Infinity) - (b.next || Infinity) || a.name.localeCompare(b.name));
+  const none = tab === 'runner'
+    ? 'No tasks live on a runner yet. Right-click a task and choose "Send to" a runner, or put its events under a Runner node.'
+    : tab === 'saved'
+      ? 'No saved tasks. A task is saved here, off the schedule, when "At a date and time" is unticked, or when you choose "Remove from the schedule".'
+      : count.saved ? 'Nothing is on the schedule. Your tasks are under Saved tasks.' : 'No Scheduled Tasks yet.';
   fill($('task-list'), tasks.length
     ? tasks.map(task => {
         const [tone, said] = taskState(task);

@@ -2,6 +2,8 @@ import dgram from "node:dgram";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
+import http from "node:http";
+import https from "node:https";
 
 const WAIT = 20000;
 const rows = [];
@@ -86,6 +88,51 @@ function open(address, hello) {
   });
 }
 
+function reason(address) {
+  return new Promise((resolve) => {
+    let target;
+    try {
+      target = new URL(address + "/relay");
+    } catch (error) {
+      return resolve("");
+    }
+    const asked = (target.protocol === "http:" ? http : https).request(target, {
+      headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": crypto.randomBytes(16).toString("base64") },
+      timeout: WAIT,
+    });
+    asked.on("upgrade", (found, socket) => {
+      socket.destroy();
+      resolve("");
+    });
+    asked.on("response", (found) => {
+      let body = "";
+      found.on("data", (part) => {
+        if (body.length < 2000) body += part;
+      });
+      found.on("end", () => {
+        let said = "";
+        try {
+          said = JSON.parse(body).error || "";
+        } catch (error) {}
+        const server = String(found.headers.server || "");
+        resolve("the server answered " + found.statusCode + (said ? ": " + said : server ? " (from " + server + ", so most likely a proxy in front of it, not AEMU)" : ""));
+      });
+    });
+    asked.on("timeout", () => {
+      asked.destroy();
+      resolve("no answer to the connection request");
+    });
+    asked.on("error", (error) => resolve(error.message));
+    asked.end();
+  });
+}
+
+async function explained(error, address) {
+  if (!/refused or dropped/.test(error.message)) return error.message;
+  const why = await reason(address);
+  return why ? error.message + "; " + why : error.message;
+}
+
 async function answer(link) {
   const got = await link.next();
   if (typeof got !== "string") throw new Error("the first answer was not text");
@@ -162,7 +209,7 @@ async function asPhoneOnly(target, address, secrets) {
     }
     note(target, "Ask for a computer, as a phone does", "fail", hidden(said.error || "an answer that was not expected", secrets));
   } catch (error) {
-    note(target, "Ask for a computer, as a phone does", "fail", hidden(error.message, secrets));
+    note(target, "Ask for a computer, as a phone does", "fail", hidden(await explained(error, address), secrets));
   }
   return false;
 }
@@ -235,7 +282,7 @@ async function roundTrip(target, address, token, secrets) {
     const seconds = (performance.now() - began) / 1000;
     note(target, "Pass 1 MB from the computer to the phone", "ok", seconds.toFixed(2) + " seconds, about " + (8 / seconds).toFixed(1) + " megabits a second");
   } catch (error) {
-    note(target, "Use the link", "fail", hidden(error.message, secrets));
+    note(target, "Use the link", "fail", hidden(await explained(error, address), secrets));
   } finally {
     for (const one of links) one.close();
   }

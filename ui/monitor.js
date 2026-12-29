@@ -121,7 +121,7 @@ function drawMonitor(view) {
           )
         );
       }),
-      !tasks.length ? h('li', { class: 'muted' }, 'No Scheduled Tasks live on this runner. To put one here, make it in the Schedule tab with its events under a Runner node.') : null
+      !tasks.length ? h('li', { class: 'muted' }, 'No Scheduled Tasks live on this runner. To put one here, right-click a task in the Schedule tab and choose "Send to" this runner, or put its events under a Runner node.') : null
     ),
 
     h('h3', null, 'Recent runs'),
@@ -168,18 +168,38 @@ function drawMonitor(view) {
         await view.call('relaySet', { on: !data.relay.on });
       }) }, data.relay.on ? 'Turn the relay off' : 'Turn the relay on') : null
     ) : null,
-    data.video ? h('div', { class: 'spread' },
-      h('span', null, !data.video.ready
-        ? 'Video relay: not set up. It lets you watch a live screen from networks where a direct connection fails, such as mobile data. See the runner\'s README.'
-        : data.video.on
-          ? `Video relay: on · ${data.video.host}, UDP port ${data.video.port} and ports ${data.video.low} to ${data.video.high}. Video that passes through it uses this server\'s data.`
-          : 'Video relay: off. Live screens can only connect directly.'),
-      owner && data.video.ready ? h('button', { onclick: click => view.act(click.target, async () => {
-        if (!data.video.on && !(await ask(`Turn the video relay on for ${runner.name}? Live screens that cannot connect directly will pass their video through this server, which uses its data allowance.`, 'Turn it on'))) return;
-        if (data.video.on && !(await ask(`Turn the video relay off on ${runner.name}? New live screens can no longer use it from this moment. Ones already passing through it end within about 10 minutes.`, 'Turn it off'))) return;
-        await view.call('turnSet', { on: !data.video.on });
-      }) }, data.video.on ? 'Turn the video relay off' : 'Turn the video relay on') : null
+    data.video && data.video.on ? h('div', { class: 'spread' },
+      h('span', null, `Video relay: on · ${data.video.host}, UDP port ${data.video.port} and ports ${data.video.low} to ${data.video.high}. Video that passes through it uses this server's data.`),
+      owner ? h('button', { onclick: click => view.act(click.target, async () => {
+        if (!(await ask(`Turn the video relay off on ${runner.name}? New live screens can no longer use it from this moment. Ones already passing through it end within about 10 minutes.`, 'Turn it off'))) return;
+        await view.call('turnSet', { on: false });
+      }) }, 'Turn the video relay off') : null
     ) : null,
+    data.video && !data.video.on ? h('div', { class: 'spread' },
+      h('span', null, 'Video relay: off. It lets you watch a live screen from networks where a direct connection fails, such as mobile data.'),
+      owner ? h('span', { class: 'video-set' },
+        h('input', { type: 'text', class: 'video-host', value: view.videoHost === undefined ? (data.video.host || data.video.guess || '') : view.videoHost, placeholder: 'turn.example.com or 203.0.113.10', spellcheck: 'false', 'aria-label': 'Address of this server for the video relay', oninput: box => { view.videoHost = box.target.value; } }),
+        h('button', { onclick: click => view.act(click.target, async () => {
+          const host = (view.videoHost === undefined ? (data.video.host || data.video.guess || '') : view.videoHost).trim();
+          if (!host) throw new Error('Enter an address that points straight at this server first.');
+          if (!(await ask(`Turn the video relay on for ${runner.name} at ${host}? Live screens that cannot connect directly will pass their video through this server, which uses its data allowance.`, 'Turn it on'))) return;
+          await view.call('turnSet', { on: true, host });
+          view.videoHost = undefined;
+        }) }, 'Turn the video relay on')
+      ) : null
+    ) : null,
+    data.video && !data.video.on && owner ? h('p', { class: 'muted' }, `The address must point straight at the server, not through a proxy such as Cloudflare. The server must also let in UDP port ${data.video.port} and UDP ports ${data.video.low} to ${data.video.high}; on Coolify or Docker, publish them to the runner. AEMU cannot open them for you.`) : null,
+    ...(data.services ? [
+      ['ntfy', data.services.ntfy, 'ntfy server', 'on. Notifications set to this runner can be read in the ntfy app.', 'off. ntfy notifications sent through this runner fail until it is on again.', `Turn the ntfy server off on ${runner.name}? Notifications that use this runner as their ntfy server stop arriving.`],
+      ['hooks', data.services.hooks, 'Webhooks', 'on. Calls to this runner\'s /hook address are accepted with a valid key.', 'off. Every webhook call to this runner is refused.', `Turn webhooks off on ${runner.name}? Outside systems can no longer start or continue tasks on this runner.`],
+      data.services.stunPort ? ['stun', data.services.stun, 'Direct-connection checks', `on, UDP port ${data.services.stunPort}. They let a phone and a PC try a direct connection before using the relay.`, 'off. Phones using this runner as their relay always go through the relay.', `Turn direct-connection checks off on ${runner.name}? Phones will always go through the relay, which is slower.`] : null
+    ].filter(Boolean).map(([name, on, label, onText, offText, question]) => h('div', { class: 'spread' },
+      h('span', null, `${label}: ${on ? onText : offText}`),
+      owner ? h('button', { onclick: click => view.act(click.target, async () => {
+        if (on && !(await ask(question, 'Turn it off'))) return;
+        await view.call('serviceSet', { name, on: !on });
+      }) }, on ? 'Turn it off' : 'Turn it on') : null
+    )) : []),
     (data.blocked || []).length ? h('p', { class: 'muted' }, 'Addresses blocked from pairing after too many wrong tries:') : h('p', { class: 'muted' }, 'No addresses are blocked from pairing.'),
     h('ul', { class: 'history' }, (data.blocked || []).map(item => h('li', null, h('div', { class: 'spread' },
       h('span', null, h('strong', null, item.ip), h('span', { class: 'muted' }, ` · ${item.long ? 'blocked for 6 hours' : 'blocked for 15 minutes'}, until ${new Date(item.until).toLocaleTimeString()}`)),

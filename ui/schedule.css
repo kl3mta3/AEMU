@@ -111,4 +111,6 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .task-tabs { display: flex; gap: 6px; margin-top: 10px; }
 .task-tabs button { flex: 1; padding: 6px 8px; font-size: 13px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .task-tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.task-tabs.three { gap: 4px; }
+.task-tabs.three button { font-size: 12px; padding: 6px 4px; }
 fieldset.when.flash { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(79, 140, 255, 0.35); }

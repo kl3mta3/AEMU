@@ -203,7 +203,7 @@ A **Scheduled Task** belongs to the repository and branch chosen at the top. It 
 
 **On the schedule, or just saved**
 
-The task list has two tabs. **On the schedule** holds tasks that run at a date and time. **Saved tasks** holds tasks with no date and time: they run when you start them, when a webhook calls, or when something happens on GitHub.
+The task list has two tabs, and a third, **Runner**, once you have added a runner. **Runner** lists the tasks that live on your runners; right-click one to edit it, run it or remove it from the runner. To move a task from this PC to a runner, right-click it and choose **Send to** and the runner's name. **On the schedule** holds tasks that run at a date and time. **Saved tasks** holds tasks with no date and time: they run when you start them, when a webhook calls, or when something happens on GitHub.
 
 - To take a task off the schedule without deleting it, open its **...** menu and choose **Remove from the schedule**. It moves to Saved tasks.
 - To put a saved task on the schedule, choose **Add to the schedule** in its **...** menu. The task opens at **When it runs** with **At a date and time** ticked, ready for you to set the time and any repeat.
@@ -302,7 +302,7 @@ A computer paired with the secret is in charge of the runner. Click **Add a devi
 
 **Monitor**
 
-Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, turn the runner's relay and its video relay on or off, and see or lift pairing blocks. Making and editing tasks stays in the Schedule tab.
+Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, turn the runner's relay, video relay, ntfy server, webhooks and direct-connection checks on or off, and see or lift pairing blocks. The video relay's address is typed there too. Making and editing tasks stays in the Schedule tab.
 
 **Use it in a Scheduled Task**
 
@@ -329,7 +329,7 @@ On a runner, script events run on the server, repository events use the runner's
 | `AEMU_PAIR_WRONG_TRIES` | Wrong tries before an address is blocked (default 10). Raise it while testing |
 | `AEMU_STUN_PORT` | UDP port for direct-connection checks (default 3478; 0 turns them off) |
 | `AEMU_STUN_HOST` | Name or address phones are told to use for those checks. Needed when the runner's domain goes through a proxy such as Cloudflare |
-| `AEMU_TURN_HOST` | Turns the video relay on as an option: a name or address that points straight at the runner, not through a proxy. See the runner's README |
+| `AEMU_TURN_HOST` | Optional. Fills in the video relay's address, which you can also type in the Monitor: a name or address that points straight at the runner, not through a proxy. See the runner's README |
 | `AEMU_TURN_PORT` | UDP port the video relay listens on (default 3479) |
 | `AEMU_TURN_PORTS` | UDP port range it hands out for video, as `low-high` (default `49160-49200`) |
 | `AEMU_RELAY_KB_PER_SECOND` | Speed cap for each relayed link, each way (default 2048) |
@@ -429,7 +429,8 @@ A live screen connects your viewer straight to GitHub's machine. On some network
 Click **Settings** at the top right.
 
 - **General:** what to do with a task that was missed while AEMU was closed (skip it, run it at the next start, or skip it and notify you), starting AEMU with the computer, your editor, the downloads folder, and the default frame rate and quality.
-- **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Zoom Team Chat, Telegram, ntfy, Pushover, a webhook, a desktop notice or a paired device. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message. Emails are sent as a styled message with the AEMU banner, a coloured label for the kind of event, the details, and a button to the repository on GitHub when one is named. A plain-text copy is included for mail apps that do not show styled mail.
+- **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Zoom Team Chat, Telegram, a text message (SMS), ntfy, Pushover, a webhook, a desktop notice or a paired device. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message. Emails are sent as a styled message with the AEMU banner, a coloured label for the kind of event, the details, and a button to the repository on GitHub when one is named. A plain-text copy is included for mail apps that do not show styled mail.
+  - **Text message (SMS):** sends a real text to one or more phone numbers through your own [Twilio](https://www.twilio.com) account. Enter the Account SID and Auth Token from the Twilio console, the Twilio number to send from (or a Messaging Service SID), and the numbers to text, separated by commas. US numbers may leave off the +1; others need the country code. Twilio charges your account for each text, and in the US a new Twilio number must be registered or verified with Twilio before carriers deliver its texts. Texts are cut to 600 characters.
   - **Zoom Team Chat:** in Zoom add the Incoming Webhook app, then type `/inc connect` and a name in the channel. Zoom sends you an endpoint address and a verification token; enter both.
   - **ntfy:** choose the server: ntfy.sh (free and public), one of your runners, or another server whose address you type. In the ntfy app subscribe to the same topic; for a runner or another server tick "Use another server" there and enter its address. Anyone who knows a topic can read its messages, so make it long and hard to guess.
   - **Paired device:** sends the notice to AEMU on a phone paired with this PC under Remote control. Choose the phone from the list. If the phone has allowed notifications in the AEMU app, the notice is sent to it as a push through AEMU's relay and Apple, and arrives even when the app is closed; the notice's title and text pass through both to get there. Otherwise, or if the push cannot be sent, the phone gets it the next time AEMU is open and connected, and up to 100 notices wait for it.

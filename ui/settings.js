@@ -61,6 +61,12 @@
       { key: 'secret', label: 'Bot token', kind: 'secret' },
       { key: 'chat', label: 'Chat ID', kind: 'text' }
     ] },
+    { type: 'sms', label: 'Text message (SMS)', hint: 'Team phones', fields: [
+      { key: 'user', label: 'Twilio Account SID', kind: 'text', placeholder: 'AC...' },
+      { key: 'secret', label: 'Twilio Auth Token', kind: 'secret' },
+      { key: 'from', label: 'Send from', kind: 'text', placeholder: '+15550001111', hint: 'your Twilio number, or a Messaging Service SID (MG...)' },
+      { key: 'to', label: 'Text these numbers', kind: 'text', placeholder: '+15551234567, +15557654321', hint: 'one or more, separated by commas; US numbers may leave off the +1', wide: true }
+    ], note: 'Sends a real text message to each number through your own Twilio account; the people receiving it need no app. Twilio charges your account for each text. In the US a new Twilio number must be registered or verified with Twilio before carriers deliver its texts. Texts are cut to 600 characters.' },
     { type: 'ntfy', label: 'ntfy', hint: 'My phone', fields: [
       { key: 'via', label: 'Server', kind: 'select', value: 'public', options: () => [['public', 'ntfy.sh (free, public)'], ...lists.runners.map(runner => [`runner:${runner.id}`, `Your runner ${runner.name}`]), ['custom', 'Another server (type its address)']] },
       { key: 'server', label: 'Address, for another server only', kind: 'text', placeholder: 'https://ntfy.example.com' },
