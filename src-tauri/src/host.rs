@@ -18,9 +18,10 @@ const CHUNK: usize = 15_000;
 const MAX_MESSAGE: usize = 24 * 1024 * 1024;
 const MAX_FILE: u64 = 2 * 1024 * 1024;
 const FALLBACK_STUN: [&str; 2] = ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"];
-const BLOCKED: [&str; 22] = [
+const BLOCKED: [&str; 30] = [
     "setupStart", "resetApp", "loginStart", "loginWeb", "loginToken", "loginDevice", "devicePoll", "logout", "answer", "gitLocate", "gitClone", "gitOpen", "reveal", "open", "settingsPickFolder",
     "settingsPickEditor", "scriptPick", "savedExport", "savedImport", "runnerSecret", "runnerSecretShow", "runnerSecretPending",
+    "hookKeyCreate", "hookKeyUpdate", "hookKeyRevoke", "hookKeyPut", "hookKeyDrop", "hookSet", "ntfyPublish", "ntfyTopic",
 ];
 
 pub struct Pipe {
@@ -179,7 +180,91 @@ pub fn start(core: Arc<Core>) {
         peers: Mutex::new(Vec::new()),
     });
     if HOST.set(host.clone()).is_ok() {
+        let pushing = host.core.clone();
+        let _ = crate::notify::PUSHER.set(Box::new(move |phone, note, title, body| {
+            tokio::spawn(push(pushing.clone(), phone, note, title, body));
+        }));
+        tokio::spawn(hook_listen(host.core.clone()));
         tokio::spawn(supervise(host));
+    }
+}
+
+async fn push(core: Arc<Core>, phone: String, note: String, title: String, body: String) {
+    let Some(mut doc) = core.db.get("phone", &phone) else { return };
+    let token = text(&doc["push"], "token").to_string();
+    if token.is_empty() || PUBLIC_RELAY.is_empty() {
+        return;
+    }
+    let test = if cfg!(debug_assertions) { std::env::var("AEMU_PUSH_RELAY").unwrap_or_default() } else { String::new() };
+    let base = if test.is_empty() { PUBLIC_RELAY.to_string() } else { test };
+    let sent = json!({
+        "token": token,
+        "environment": text(&doc["push"], "environment"),
+        "bundle": text(&doc["push"], "bundle"),
+        "title": title,
+        "body": body,
+        "proof": core.store.load(&format!("phone.{phone}.proof")).unwrap_or_default(),
+        "key": core.store.load("remote.relaykey").unwrap_or_default()
+    });
+    let Ok(response) = core.http.post(format!("{base}/push")).timeout(Duration::from_secs(20)).json(&sent).send().await else { return };
+    match response.status().as_u16() {
+        200 => {
+            let _ = core.db.remove("pnote", &note);
+        }
+        410 => {
+            doc["push"] = Value::Null;
+            let _ = core.db.put("phone", &phone, &doc);
+        }
+        _ => {}
+    }
+}
+
+fn hook_setting(core: &Core) -> (bool, u16) {
+    let port = core.db.setting("hooksPort").and_then(|value| value.as_u64()).filter(|port| (1024..=65535).contains(port)).unwrap_or(4793) as u16;
+    (setting_bool(core, "hooksOn"), port)
+}
+
+async fn hook_route(
+    axum::extract::State(core): axum::extract::State<Arc<Core>>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>,
+    method: axum::http::Method,
+    uri: axum::http::Uri,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).unwrap_or("").to_string();
+    let (status, found) = match uri.path().strip_prefix("/hook").filter(|rest| rest.is_empty() || rest.starts_with('/')) {
+        Some(rest) => {
+            let bearer = header("authorization");
+            let key = if header("x-aemu-key").is_empty() { bearer.strip_prefix("Bearer ").unwrap_or("").to_string() } else { header("x-aemu-key") };
+            let ask = crate::schedule::HookAsk { method: method.to_string(), path: rest.to_string(), key, signature: header("x-hub-signature-256"), event: header("x-github-event"), body: body.to_vec(), from: peer.ip().to_string() };
+            crate::schedule::hook_http(&core, ask).await
+        }
+        None => (404, json!({ "error": "AEMU's webhook address ends in /hook" })),
+    };
+    (axum::http::StatusCode::from_u16(status).unwrap_or(axum::http::StatusCode::BAD_REQUEST), [("content-type", "application/json; charset=utf-8"), ("cache-control", "no-store")], found.to_string()).into_response()
+}
+
+async fn hook_listen(core: Arc<Core>) {
+    loop {
+        let (on, port) = hook_setting(&core);
+        if !on {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
+        }
+        let Ok(listener) = tokio::net::TcpListener::bind(("0.0.0.0", port)).await else {
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            continue;
+        };
+        let app = axum::Router::new().fallback(hook_route).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024)).with_state(core.clone());
+        let watched = core.clone();
+        let changed = async move {
+            while hook_setting(&watched) == (true, port) {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        };
+        let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(changed).await;
     }
 }
 
@@ -761,6 +846,35 @@ async fn handle(host: &Arc<Host>, phone: &str, op: &str, body: Value) -> Res {
             Ok(info)
         }
         "rtcOffer" => direct(host, &body).await,
+        "hostPushToken" => {
+            let token: String = text(&body, "token").chars().filter(|c| c.is_ascii_hexdigit()).take(200).collect();
+            let mut doc = core.db.get("phone", phone).ok_or_else(|| fail("This phone is no longer paired"))?;
+            let proof = text(&body, "proof");
+            core.store.save(&format!("phone.{phone}.proof"), if token.is_empty() || proof.is_empty() || proof.len() > 20_000 { None } else { Some(proof) });
+            doc["push"] = if token.is_empty() {
+                Value::Null
+            } else {
+                json!({
+                    "token": token,
+                    "platform": if text(&body, "platform") == "android" { "android" } else { "ios" },
+                    "environment": if text(&body, "environment") == "development" { "development" } else { "production" },
+                    "bundle": text(&body, "bundle").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').take(120).collect::<String>(),
+                    "at": now_ms()
+                })
+            };
+            core.db.put("phone", phone, &doc)?;
+            Ok(json!({ "saved": !token.is_empty() }))
+        }
+        "hostNotices" => {
+            let mut mine: Vec<Value> = core.db.list("pnote").into_iter().filter(|note| text(note, "phone") == phone).collect();
+            mine.sort_by_key(|note| note["at"].as_i64().unwrap_or(0));
+            if body["keep"] != true {
+                for note in &mine {
+                    let _ = core.db.remove("pnote", text(note, "id"));
+                }
+            }
+            Ok(json!({ "notices": mine }))
+        }
         "hostFiles" => {
             let (_, full) = inside(core, &body)?;
             let mut found = Vec::new();

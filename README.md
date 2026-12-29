@@ -193,15 +193,77 @@ A **Scheduled Task** belongs to the repository and branch chosen at the top. It 
    - **Script:** runs a script on this PC (not on GitHub). Type its path, browse for it, drop it in, or click **Create** to write one.
    - **Wait:** choose **for** to pause for a number of milliseconds, seconds, minutes or hours, or **till** to pause until a time of day. If that time has already passed today, it waits until that time tomorrow.
    - **Notify:** sends a message to one of your notifications.
+   - **Webhook:** listens for a call from another system. See **Webhooks** below.
+   - **Send webhook:** calls another system, such as Slack, Discord or your own server.
    - **Saved Event:** reuses an event you saved earlier.
 4. Each event has a **...** menu to duplicate, move, delete or save it as a Saved Event. Drag an event by its header to reorder. Click the arrow to minimise it.
 5. For each event choose what happens if it fails: stop the task, or carry on.
-6. At the bottom pick the date and time. Turn on **Repeat** to run it daily, weekly, monthly or on chosen days of the week.
+6. At the bottom choose when it runs. **At a date and time** is the usual way; turn on **Repeat** to run it daily, weekly, monthly or on chosen days of the week. **When something happens on GitHub** starts it on a new commit, release, tag, pull request, merged pull request or finished action run. You can tick both, or neither.
 7. Click **Save task**.
+
+**On the schedule, or just saved**
+
+The task list has two tabs. **On the schedule** holds tasks that run at a date and time. **Saved tasks** holds tasks with no date and time: they run when you start them, when a webhook calls, or when something happens on GitHub.
+
+- To take a task off the schedule without deleting it, open its **...** menu and choose **Remove from the schedule**. It moves to Saved tasks.
+- To put a saved task on the schedule, choose **Add to the schedule** in its **...** menu. The task opens at **When it runs** with **At a date and time** ticked, ready for you to set the time and any repeat.
 
 **See the schedule**
 
 The right side shows what is coming up, as a **Calendar** or a **List**. Click a day to open it. Use the search box to find a task, and **Only this repository** to hide the others. Right-click any entry to edit, copy, run or delete it. Right-click a task in the list on the left for the same, plus **Show past runs** and **Turn off**.
+
+## Webhooks
+
+Webhooks let other systems start, stop and check your Scheduled Tasks, and let a task wait for another system or tell it something.
+
+**Keys**
+
+Open **Settings**, **Webhooks**. Every caller gets its own key.
+
+1. Click **Add a key** and give it a label, such as "Build box".
+2. Tick where it is valid: this PC, and any runner you manage. AEMU sends the key to those runners, and they keep only a scrambled form of it.
+3. Choose which tasks it may use: any task, or only the ones you name.
+4. Click **Make the key** and copy it. AEMU does not show it again.
+
+**Revoke** removes a key everywhere. If a runner cannot be reached, AEMU keeps the change and retries every two minutes. After 10 wrong keys from one address, that address is refused for 15 minutes.
+
+**Where calls arrive**
+
+- **A runner:** `https://your-runner/hook`. This works from anywhere, and runs the tasks that runner holds.
+- **This PC:** tick **Listen for webhook calls on this PC**. The address works from this PC and your own network only, while AEMU is running, and runs this PC's tasks.
+
+**What a call can do**
+
+The caller sends its key in a header named `X-AEMU-Key`. Add one of these to the end of the address:
+
+| Call | Body | What it does |
+|---|---|---|
+| `POST /run` | `{"task": "name or ID", "values": {...}}` | Runs a task. Answers with a run number. |
+| `GET /run/NUMBER` | | Says whether that run is running, waiting or done, and whether it worked. |
+| `POST /stop` | `{"task": "name or ID"}` or `{"run": "NUMBER"}` | Stops a running task after its current event. |
+| `GET /tasks` | | Lists the tasks this key may use. |
+| `POST /enable` | `{"task": "name or ID", "on": true}` | Turns a task on or off. |
+| `POST /event` | `{"event": "name", "values": {...}}` | Starts every task whose first Webhook event listens for that name, and lets waiting ones carry on. |
+| `POST /send` | `{"task": {"name", "repo", "events": [...]}, "save": false}` | Runs a task sent in the call. |
+
+A task's ID is shown at the top of its editor. A name only works if one task has it.
+
+`/send` is refused unless the key has **May send its own tasks to be run** ticked. Tasks with scripts are refused unless **Those tasks may include scripts** is ticked as well. A script runs commands on the PC or runner that receives it, so keep such a key as safe as a password.
+
+**The Webhook event**
+
+Where you put it decides what it does:
+
+- **First in the task:** a matching call starts the task.
+- **Further down:** the task pauses there until a matching call arrives, then carries on. Set how long it waits before giving up. While it waits, the task shows **Waiting for a webhook call**, and its right-click menu has **Continue past the webhook**.
+
+For each Webhook event you choose what it listens for (any call, a call with a name you choose, or GitHub's own webhooks), which keys may do it, and which values it accepts. Later events can use an accepted value by writing `{{name}}` in a session option, a Notify message or a Send webhook message. Values a caller sends that are not listed are dropped. Values reach your scripts only if you tick that on the event.
+
+**GitHub's own webhooks**
+
+Make a key with **This key is for GitHub's own webhooks** ticked. On GitHub open the repository's **Settings**, **Webhooks**, **Add webhook**, and enter a runner's address ending in `/hook/github`, content type `application/json`, and the key as the secret. AEMU checks GitHub's signature on every call. A runner has to keep this kind of key as it is, not scrambled, because the signature cannot be checked without it.
+
+This makes GitHub triggers instant. **When something happens on GitHub** in a task needs no key or runner, but reacts within about a minute.
 
 ## Runners (optional)
 
@@ -277,7 +339,7 @@ On a runner, script events run on the server, repository events use the runner's
 
 ## Building and releasing from GitHub
 
-Three workflows in `.github/workflows` build AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
+Four workflows in `.github/workflows` build and test AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
 
 **Windows build** (`release-windows.yml`)
 
@@ -299,6 +361,19 @@ Three workflows in `.github/workflows` build AEMU on GitHub's machines. Run them
 - Without Apple signing secrets the build is not checked by Apple, and macOS blocks it the first time it is opened. The release notes then tell people to allow it in System Settings, Privacy & Security.
 - To have it signed, add the repository secrets `APPLE_CERTIFICATE` (a Developer ID Application certificate, exported as `.p12` and base64 encoded), `APPLE_CERTIFICATE_PASSWORD` and `APPLE_SIGNING_IDENTITY`. To have Apple check it as well, also add `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`.
 - Run the Windows build with the release box ticked first, so the release exists.
+- Tick **Send a Mac App Store build to TestFlight** to also build the sandboxed App Store version and upload it. This is a second job; the `.dmg` is built as before.
+  - It needs the secrets `APPLE_API_ISSUER`, `APPLE_API_KEY_ID`, `APPLE_API_PRIVATE_KEY` and `APPLE_TEAM_ID`: the same App Store Connect key and team the iPhone build uses.
+  - The bundle ID is `app.aemu.ios`, so the build lands on the same app record as the iPhone app. Set the repository variable `MAC_BUNDLE_ID` to use another.
+  - Each run asks Apple for a distribution certificate, an installer certificate and a provisioning profile, and removes all three from the Apple account when it ends. Apple allows only a few distribution certificates at once, so the run fails at that step if the account is already at its limit.
+  - The build number is the run number.
+
+**Connection test** (`test-connection.yml`)
+
+- Checks from one of GitHub's machines (a Mac by default) that the public relay and a runner can be reached the way a phone reaches them. It runs `scripts/test-connection.mjs`, which also runs on any computer with Node 22 or later.
+- **Public relay:** the test waits as a computer, joins as a phone, links the two, passes messages both ways and times them, then tries the direct-connection check over UDP.
+- **Runner:** it asks the runner's relay for a made-up computer, as a phone does, and expects to be told none is waiting. With `AEMU_TEST_RUNNER_TOKEN` set to a paired device's token it does the full link instead.
+- Addresses come from secrets, so they never show in the log: `AEMU_TEST_RELAY_URL`, `AEMU_TEST_RUNNER_URL`, and `AEMU_TEST_RELAY_KEY` if the relay has an access key.
+- A relay that checks purchases answers the phone side with a request for proof. The test reports that as a note, since it has no purchase to show.
 
 ## Console
 
@@ -354,7 +429,10 @@ A live screen connects your viewer straight to GitHub's machine. On some network
 Click **Settings** at the top right.
 
 - **General:** what to do with a task that was missed while AEMU was closed (skip it, run it at the next start, or skip it and notify you), starting AEMU with the computer, your editor, the downloads folder, and the default frame rate and quality.
-- **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Telegram, ntfy, Pushover, a webhook or a desktop notice. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message. Emails are sent as a styled message with the AEMU banner, a coloured label for the kind of event, the details, and a button to the repository on GitHub when one is named. A plain-text copy is included for mail apps that do not show styled mail.
+- **Notifications:** click **+** to add email, Slack, Discord, Microsoft Teams, Zoom Team Chat, Telegram, ntfy, Pushover, a webhook, a desktop notice or a paired device. You can add several of each. Tick what each one is told about: faults, workflow errors, repository errors, build success, run success, repository success and log on. Tick **Use in Scheduled Tasks** to let a Notify event send to it. **Test** sends a test message. Emails are sent as a styled message with the AEMU banner, a coloured label for the kind of event, the details, and a button to the repository on GitHub when one is named. A plain-text copy is included for mail apps that do not show styled mail.
+  - **Zoom Team Chat:** in Zoom add the Incoming Webhook app, then type `/inc connect` and a name in the channel. Zoom sends you an endpoint address and a verification token; enter both.
+  - **ntfy:** choose the server: ntfy.sh (free and public), one of your runners, or another server whose address you type. In the ntfy app subscribe to the same topic; for a runner or another server tick "Use another server" there and enter its address. Anyone who knows a topic can read its messages, so make it long and hard to guess.
+  - **Paired device:** sends the notice to AEMU on a phone paired with this PC under Remote control. Choose the phone from the list. If the phone has allowed notifications in the AEMU app, the notice is sent to it as a push through AEMU's relay and Apple, and arrives even when the app is closed; the notice's title and text pass through both to get there. Otherwise, or if the push cannot be sent, the phone gets it the next time AEMU is open and connected, and up to 100 notices wait for it.
 - **Runners:** pair, check, sign in, monitor and remove runners, add devices to them, and revoke a device from one runner or from all of them.
 - **Remote control:** let paired phones control AEMU on this PC, choose the relay, and pair or revoke phones.
 - **Authorised devices:** phones and tablets paired with this computer, with **Revoke**. This stays empty until the mobile app exists.

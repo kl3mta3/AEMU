@@ -160,3 +160,12 @@
   .console-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .console-jobs { border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 8px; max-height: 32vh; }
 }
+.hook-code { margin: 0 0 12px; padding: 9px 11px; background: #0a0d13; border: 1px solid var(--line); border-radius: 8px; font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.hook-list { margin: 0 0 12px; padding-left: 18px; }
+.hook-list li { padding: 2px 0; overflow-wrap: anywhere; }
+.hook-list code, .hook-table code { user-select: text; }
+#settings .hook-port { width: 110px; margin: 0; }
+.hook-table { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+.hook-table td { padding: 6px 8px 6px 0; vertical-align: top; border-top: 1px solid var(--line); }
+.hook-table td:first-child { width: 46%; overflow-wrap: anywhere; }
+.hook-made { border-color: var(--accent); }

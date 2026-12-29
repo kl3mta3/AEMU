@@ -23,6 +23,8 @@ function newEvent(type) {
   if (type === 'wait') Object.assign(event, { how: 'for', amount: 1, unit: 'min', at: '' });
   if (type === 'saved') Object.assign(event, { saved: '' });
   if (type === 'notify') Object.assign(event, { dest: '', text: '' });
+  if (type === 'hook') Object.assign(event, { listen: 'any', name: '', ghEvent: 'any', ghBranch: '', anyRepo: false, keys: [], accept: '', scripts: false, timeoutMin: 120, early: false });
+  if (type === 'hookout') Object.assign(event, { url: '', format: 'json', message: '', body: '', headerName: '', headerValue: '' });
   if (type === 'runner') Object.assign(event, { runner: sched.runners.length ? sched.runners[0].id : '', events: [] });
   return event;
 }
@@ -44,6 +46,10 @@ function eventSummary(ed, event) {
   if (event.type === 'wait') return event.how === 'till' ? `till ${event.at ? clockText(event.at) : 'a time you choose'}` : `for ${event.amount} ${(UNITS.find(([id]) => id === event.unit) || ['', ''])[1]}`;
   if (event.type === 'saved') return (sched.saved.find(item => item.id === event.saved) || { name: 'Choose a Saved Event' }).name;
   if (event.type === 'notify') return (sched.notify.find(item => item.id === event.dest) || { name: 'Choose a notification' }).name || 'Notification';
+  if (event.type === 'hook') return event.listen === 'github' ? `GitHub: ${(HOOK_GITHUB.find(([id]) => id === event.ghEvent) || ['', 'anything'])[1].toLowerCase()}${event.ghBranch ? ` on ${event.ghBranch}` : ''}` : event.listen === 'name' ? `a call named "${event.name || '...'}"` : 'any call';
+  if (event.type === 'hookout') {
+    try { return event.url ? new URL(event.url).host : 'Choose an address'; } catch (error) { return 'Choose an address'; }
+  }
   if (event.type === 'runner') return `${runnerName(event.runner)}: ${plural((event.events || []).length, 'event')} run there`;
   return '';
 }
@@ -346,8 +352,64 @@ function notifyBody(ed, event, redraw) {
   ];
 }
 
-function eventBody(ed, event, redraw, where) {
-  const body = { session: sessionBody, repo: repoBody, script: scriptBody, wait: waitBody, saved: savedBody, notify: notifyBody, runner: runnerBody }[event.type](ed, event, redraw, where);
+const HOOK_GITHUB = [['any', 'Anything'], ['push', 'A commit is pushed'], ['release', 'A release'], ['pull_request', 'A pull request'], ['create', 'A branch or tag is created'], ['workflow_run', 'An action run']];
+const HOOK_FORMATS = [['json', 'AEMU\'s own message'], ['slack', 'Slack'], ['discord', 'Discord'], ['custom', 'A body I write']];
+
+function hookBody(ed, event, redraw, where, first) {
+  const keys = sched.hookKeys || [];
+  const usable = keys.filter(key => event.listen === 'github' ? key.github : !key.github);
+  const picked = event.keys || [];
+  const parts = [
+    h('p', { class: 'note' }, first
+      ? 'First in the task: a matching webhook call starts the task from here. The task can still be started by its date and time, by GitHub activity, or by hand.'
+      : 'The task pauses here until a matching webhook call arrives, then carries on with the events below.'),
+    field('Listen for', choice([['any', 'Any call made with an allowed key'], ['name', 'A call with a name I choose'], ['github', 'GitHub\'s own webhooks']], event.listen || 'any', value => { event.listen = value; event.keys = []; redraw(); }))
+  ];
+  if (event.listen === 'name') parts.push(field('Name', h('input', { value: event.name || '', placeholder: 'tested-ok', oninput: box => { event.name = box.target.value.trim(); }, onchange: redraw }), 'The caller sends this as "event" to the /event address. Capital letters do not matter.'));
+  if (event.listen === 'github') {
+    parts.push(h('div', { class: 'pair' },
+      field('When', choice(HOOK_GITHUB, event.ghEvent || 'any', value => { event.ghEvent = value; redraw(); })),
+      field('Branch (optional)', h('input', { value: event.ghBranch || '', placeholder: 'any branch', oninput: box => { event.ghBranch = box.target.value.trim(); }, onchange: redraw }))));
+    parts.push(h('label', { class: 'check', title: 'Normally only calls about this task\'s own repository count.' }, h('input', { type: 'checkbox', checked: !!event.anyRepo, onchange: box => { event.anyRepo = box.target.checked; } }), 'Also count calls about other repositories'));
+  }
+  parts.push(h('fieldset', null,
+    h('legend', null, 'Keys that may do this'),
+    usable.length
+      ? [h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !picked.length, onchange: box => { event.keys = box.target.checked ? [] : usable.map(key => key.id); redraw(); } }), event.listen === 'github' ? 'Any key made for GitHub' : 'Any key'),
+        picked.length ? usable.map(key => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: picked.includes(key.id), onchange: box => { event.keys = box.target.checked ? [...new Set([...picked, key.id])] : picked.filter(id => id !== key.id); redraw(); } }), key.label)) : null]
+      : h('p', { class: 'muted' }, event.listen === 'github' ? 'There is no key made for GitHub yet.' : 'There are no keys yet. Without one, no call is accepted.'),
+    h('p', null, h('button', { class: 'quiet', onclick: () => (typeof openSettings === 'function' ? openSettings('webhooks') : toast('Open Settings from the main AEMU window.')) }, 'Webhook settings'))));
+  if (event.listen !== 'github') {
+    parts.push(field('Values to accept (optional)', h('input', { value: event.accept || '', placeholder: 'version, stage', oninput: box => { event.accept = box.target.value; } }), 'Names the caller may send in "values". Later events can use them by writing {{name}} in a session option, a notify message or a webhook message. Anything not listed is dropped.'));
+  } else {
+    parts.push(h('p', { class: 'muted' }, 'Later events can use {{repo}}, {{branch}}, {{tag}}, {{sha}}, {{event}}, {{action}} and {{number}} from GitHub\'s call.'));
+  }
+  parts.push(h('label', { class: 'check', title: 'Each value becomes an environment variable named AEMU_VALUE_ and the name in capitals. Leave this off unless you trust every caller with these keys.' }, h('input', { type: 'checkbox', checked: !!event.scripts, onchange: box => { event.scripts = box.target.checked; } }), 'Also hand the values to this task\'s scripts'));
+  if (!first) {
+    parts.push(h('div', { class: 'pair' },
+      field('Give up after (minutes)', h('input', { type: 'number', min: 1, max: 10080, value: event.timeoutMin || 120, oninput: box => { event.timeoutMin = Math.max(1, Math.min(10080, parseInt(box.target.value, 10) || 120)); } }), 'If no matching call arrives in this time, this event counts as failed.'),
+      h('label', { class: 'check', title: 'Without this, a call that arrives before the task reaches this event is ignored.' }, h('input', { type: 'checkbox', checked: !!event.early, onchange: box => { event.early = box.target.checked; } }), 'Count a call that arrived earlier in this run')));
+  }
+  return parts;
+}
+
+function hookoutBody(ed, event, redraw) {
+  const format = event.format || 'json';
+  return [
+    field('Address', h('input', { value: event.url || '', placeholder: 'https://hooks.example.com/build-done', spellcheck: 'false', oninput: box => { event.url = box.target.value.trim(); }, onchange: redraw })),
+    field('Send as', choice(HOOK_FORMATS, format, value => { event.format = value; redraw(); })),
+    format === 'custom'
+      ? field('Body (JSON)', h('textarea', { rows: 5, spellcheck: 'false', placeholder: '{"status": "done", "version": "{{version}}"}', oninput: box => { event.body = box.target.value; } }, event.body || ''))
+      : field('Message', h('input', { value: event.message || '', placeholder: 'The nightly build finished.', oninput: box => { event.message = box.target.value; } })),
+    h('p', { class: 'muted' }, format === 'json' ? 'Sends the task\'s name, repository, branch, the time and your message as JSON.' : format === 'custom' ? 'Sent exactly as written. Values from a webhook call can be used as {{name}}.' : `Sends your message in the form ${format === 'slack' ? 'Slack' : 'Discord'} expects.`),
+    h('div', { class: 'pair' },
+      field('Header name (optional)', h('input', { value: event.headerName || '', placeholder: 'Authorization', spellcheck: 'false', oninput: box => { event.headerName = box.target.value.trim(); } }), 'For a system that wants a key or token with the call.'),
+      field('Header value', h('input', { type: 'password', value: event.headerValue || '', oninput: box => { event.headerValue = box.target.value; } }), 'Stored with the task on this PC, and on the runner if the task runs there.'))
+  ];
+}
+
+function eventBody(ed, event, redraw, where, first) {
+  const body = { session: sessionBody, repo: repoBody, script: scriptBody, wait: waitBody, saved: savedBody, notify: notifyBody, runner: runnerBody, hook: hookBody, hookout: hookoutBody }[event.type](ed, event, redraw, where, first);
   return [
     field('Label (optional)', h('input', { value: event.title || '', placeholder: EVENT_NAMES[event.type], oninput: box => { event.title = box.target.value; }, onchange: redraw })),
     body,
@@ -395,6 +457,13 @@ function checkEvent(event) {
   if (event.type === 'script' && !event.path) return 'Choose or create the script for the script event.';
   if (event.type === 'saved' && !event.saved) return 'Choose the Saved Event.';
   if (event.type === 'notify' && (!event.dest || !event.text)) return 'Choose the notification and type its message.';
+  if (event.type === 'hook' && event.listen === 'name' && !event.name) return 'Type the name the webhook event listens for.';
+  if (event.type === 'hookout') {
+    if (!/^https?:\/\/\S+$/i.test(event.url || '')) return 'Type the address for the send webhook event, starting with https://.';
+    if (event.format === 'custom') {
+      try { JSON.parse(event.body || ''); } catch (error) { return 'The body of the send webhook event is not valid JSON.'; }
+    } else if (!event.message) return 'Type the message for the send webhook event.';
+  }
   if (event.type === 'runner') {
     if (!event.runner || !sched.runners.some(item => item.id === event.runner)) return 'Choose the runner for the runner node.';
     if (!(event.events || []).length) return 'Add at least one event under the runner node.';
@@ -443,7 +512,7 @@ function renderNode(ed, event, index, list, where) {
     event.type === 'script' ? h('span', { class: 'badge warn' }, where ? 'Runner' : 'This PC') : null,
     event.type === 'runner' ? h('span', { class: 'badge' }, 'Runner') : null,
     h('button', { class: 'more', 'aria-label': 'Event options', onclick: click => nodeMenu(ed, click, index, list) }, '...'),
-    h('button', { class: `fold${event.collapsed ? ' closed' : ''}`, title: event.collapsed ? 'Show this event\'s settings again.' : 'Minimise this event to its top line.', 'aria-expanded': String(!event.collapsed), onclick: () => { event.collapsed = !event.collapsed; redraw(); } }, event.collapsed ? 'Expand ▾' : 'Minimise ▴')
+    h('button', { class: `fold${event.collapsed ? ' closed' : ''}`, title: event.collapsed ? 'Show this event\'s settings again.' : 'Minimise this event to its top line.', 'aria-label': event.collapsed ? 'Expand' : 'Minimise', 'aria-expanded': String(!event.collapsed), onclick: () => { event.collapsed = !event.collapsed; redraw(); } }, event.collapsed ? '▾' : '▴')
   );
   head.addEventListener('dragstart', drag => { drag.stopPropagation(); ed.dragging = index; ed.dragList = list; drag.dataTransfer.effectAllowed = 'move'; drag.dataTransfer.setData('text/plain', String(index)); });
   node.addEventListener('dragover', over => { if (ed.dragging === undefined || ed.dragList !== list) return; over.preventDefault(); over.stopPropagation(); node.classList.add('target'); });
@@ -461,7 +530,9 @@ function renderNode(ed, event, index, list, where) {
   });
   head.addEventListener('dragend', () => { ed.dragging = undefined; });
   node.append(head);
-  if (!event.collapsed) node.append(h('div', { class: 'node-body' }, eventBody(ed, event, redraw, where)));
+  const whole = !!ed.task && ed.task.events.length === 1 && ed.task.events[0].type === 'runner' && ed.task.events[0].events === list;
+  const first = index === 0 && !!ed.task && (list === ed.task.events || whole);
+  if (!event.collapsed) node.append(h('div', { class: 'node-body' }, eventBody(ed, event, redraw, where, first)));
   return node;
 }
 
@@ -479,7 +550,9 @@ async function saveTask(ed) {
     const problem = checkEvent(event);
     if (problem) throw new Error(problem);
   }
-  if (!parseWhen(task.when)) throw new Error('Pick the date and time.');
+  if (task.timed !== false && !parseWhen(task.when)) throw new Error('Pick the date and time.');
+  const blocks = task.events.filter(event => event.type === 'runner');
+  if (task.events.length > 1 && blocks.some(block => (block.events || []).some(child => child.type === 'hook'))) throw new Error('A Webhook event inside a runner block only works when that block is the whole task. Move it out of the block, or make the block the only event.');
   if (task.repeat.on && task.repeat.kind === 'days' && !task.repeat.days.length) throw new Error('Tick at least one day of the week.');
   const sessions = task.events.filter(event => event.type === 'session' && event.workflow === app.state.sessionWorkflow);
   for (const repo of [...new Set(sessions.map(event => placeOf(ed, event).repo))]) {
@@ -526,19 +599,33 @@ function renderTaskEditor(ed) {
     ),
     field('Name', h('input', { value: task.name, placeholder: 'Nightly build', oninput: box => { task.name = box.target.value; } })),
     h('p', { class: 'muted' }, `Repository: ${task.repo}${task.branch ? ` · branch ${task.branch}` : ''}`),
+    task.id ? h('p', { class: 'muted' }, 'Task ID for webhook calls: ', h('code', null, task.id), ' ', h('button', { class: 'quiet', onclick: () => copyText(task.id, 'Task ID') }, 'Copy')) : null,
     h('h3', null, 'Scheduled Events'),
     task.events.length ? null : h('p', { class: 'muted' }, 'No events yet. Click + to add the first one. They run in order, top to bottom.'),
     h('ul', { class: 'nodes' }, task.events.map((event, index) => renderNode(ed, event, index, task.events, ''))),
     h('div', { class: 'add-node' }, h('button', { class: 'plus', 'aria-label': 'Add an event', title: 'Add an event', onclick: click => addMenu(ed, click) }, '+')),
     h('fieldset', { class: 'when' },
       h('legend', null, 'When it runs'),
-      field('Date and time', h('input', { type: 'datetime-local', value: task.when, oninput: box => { task.when = box.target.value; } })),
-      h('div', { class: 'repeat-row' },
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: task.timed !== false, onchange: box => { task.timed = box.target.checked; redraw(); } }), 'At a date and time'),
+      task.timed === false ? null : field('Date and time', h('input', { type: 'datetime-local', value: task.when, oninput: box => { task.when = box.target.value; } })),
+      task.timed === false ? null : h('div', { class: 'repeat-row' },
         h('label', { class: 'check round' }, h('input', { type: 'checkbox', checked: task.repeat.on, onchange: box => { task.repeat.on = box.target.checked; if (!task.repeat.kind) task.repeat.kind = 'daily'; redraw(); } }), 'Repeat'),
         task.repeat.on ? choice(REPEATS, task.repeat.kind || 'daily', value => { task.repeat.kind = value; redraw(); }, { 'aria-label': 'How it repeats' }) : null
       ),
-      days,
-      task.repeat.on ? h('p', { class: 'muted' }, repeatText(task)) : null
+      task.timed === false ? null : days,
+      task.timed !== false && task.repeat.on ? h('p', { class: 'muted' }, repeatText(task)) : null,
+      h('label', { class: 'check', title: 'AEMU looks at GitHub about once a minute, so the task starts within a minute or so of it happening. It needs AEMU, or the runner holding the task, to be running.' },
+        h('input', { type: 'checkbox', checked: task.watch.on, onchange: box => { task.watch.on = box.target.checked; redraw(); } }), 'When something happens on GitHub'),
+      task.watch.on ? h('div', { class: 'pair' },
+        field('What', choice(WATCHES, task.watch.what, value => { task.watch.what = value; redraw(); })),
+        task.watch.what === 'run_done'
+          ? field('Which action file (optional)', h('input', { value: task.watch.workflow || '', placeholder: 'any action', spellcheck: 'false', oninput: box => { task.watch.workflow = box.target.value.trim(); } }), 'Such as release-windows.yml. Leave empty for any action in the repository.')
+          : task.watch.what === 'push' ? field('Branch (optional)', h('input', { value: task.watch.branch || '', placeholder: task.branch || 'the default branch', spellcheck: 'false', oninput: box => { task.watch.branch = box.target.value.trim(); } })) : h('span', null)) : null,
+      task.watch.on && task.watch.what === 'run_done' ? field('With this result', choice([['any', 'Any result'], ['success', 'It succeeded'], ['failure', 'It failed']], task.watch.result || 'any', value => { task.watch.result = value; })) : null,
+      task.watch.on && task.watch.what === 'run_done' ? h('p', { class: 'note' }, 'If this task itself starts an action in this repository, name a different action file here, or the task will start itself again each time it finishes.') : null,
+      task.watch.on ? h('p', { class: 'muted' }, `Watches ${task.repo}. Only things that happen after you save the task count.`) : null,
+      task.events[0] && task.events[0].type === 'hook' ? h('p', { class: 'muted' }, 'This task also starts when a webhook call matches its first event.') : null,
+      task.timed === false && !task.watch.on && !(task.events[0] && task.events[0].type === 'hook') ? h('p', { class: 'muted' }, 'With nothing ticked, the task only runs when you start it by hand or a webhook call runs it by name or ID.') : null
     ),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: task.enabled, onchange: box => { task.enabled = box.target.checked; } }), 'This task is turned on'),
     h('div', { class: 'row end' },
@@ -648,6 +735,18 @@ async function startEditor(kind, id, repo, branch, isWindow, runnerId) {
         ed.task = { id: '', name: '', repo, branch, when: whenValue(soon), repeat: { on: false, kind: 'daily', days: [] }, enabled: true, events: [] };
       }
       ed.task.repeat = { on: !!ed.task.repeat.on, kind: ed.task.repeat.kind || 'daily', days: ed.task.repeat.days || [] };
+      ed.task.watch = { on: false, what: 'push', branch: '', workflow: '', result: 'any', ...(ed.task.watch || {}) };
+      if (ed.task.timed === false && !parseWhen(ed.task.when)) {
+        const later = new Date(Date.now() + 3600000);
+        later.setMinutes(0, 0, 0);
+        ed.task.when = whenValue(later);
+      }
+      sched.hookKeys = await api('hookKeyList').then(found => found.keys).catch(() => []);
+      if (id && localStorage.getItem('aemu-task-schedule') === id) {
+        localStorage.removeItem('aemu-task-schedule');
+        ed.task.timed = true;
+        ed.toWhen = true;
+      }
     } else {
       const found = saved.find(item => item.id === id);
       if (!found) throw new Error('That Saved Event was removed.');
@@ -661,6 +760,10 @@ async function startEditor(kind, id, repo, branch, isWindow, runnerId) {
       if (ed.task && !ed.task.branch) ed.task.branch = ed.branch;
     }
     renderEditor(ed);
+    if (ed.toWhen) {
+      const when = panel.querySelector('fieldset.when');
+      if (when) requestAnimationFrame(() => { when.scrollIntoView({ block: 'center' }); when.classList.add('flash'); const first = when.querySelector('input[type="datetime-local"]'); if (first) first.focus({ preventScroll: true }); });
+    }
   } catch (error) {
     fill(panel, h('p', { class: 'error' }, error.message), h('div', { class: 'row end' }, h('button', { onclick: () => closeEditor(ed) }, 'Close')));
   }

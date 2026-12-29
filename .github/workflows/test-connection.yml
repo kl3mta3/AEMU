@@ -1,0 +1,59 @@
+name: Connection test
+
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: Machine to test from
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
+          - ubuntu-latest
+          - windows-latest
+      relay:
+        description: Test the public relay
+        type: boolean
+        default: true
+      runner:
+        description: Test a runner
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Reach the relay and a runner
+    runs-on: ${{ inputs.machine }}
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run the test
+        shell: bash
+        env:
+          RELAY_URL: ${{ inputs.relay && secrets.AEMU_TEST_RELAY_URL || '' }}
+          RELAY_KEY: ${{ secrets.AEMU_TEST_RELAY_KEY }}
+          RUNNER_URL: ${{ inputs.runner && secrets.AEMU_TEST_RUNNER_URL || '' }}
+          RUNNER_TOKEN: ${{ secrets.AEMU_TEST_RUNNER_TOKEN }}
+          WANT_RELAY: ${{ inputs.relay }}
+          WANT_RUNNER: ${{ inputs.runner }}
+        run: |
+          if [ "$WANT_RELAY" = "true" ] && [ -z "$RELAY_URL" ]; then
+            echo "::error::Add the secret AEMU_TEST_RELAY_URL (the public relay's https address) in the repository's Settings, Secrets and variables, Actions, or untick 'Test the public relay'."
+            exit 1
+          fi
+          if [ "$WANT_RUNNER" = "true" ] && [ -z "$RUNNER_URL" ]; then
+            echo "::error::Add the secret AEMU_TEST_RUNNER_URL (a runner's https address) in the repository's Settings, Secrets and variables, Actions, or untick 'Test a runner'."
+            exit 1
+          fi
+          node scripts/test-connection.mjs

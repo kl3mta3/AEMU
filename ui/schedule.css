@@ -63,9 +63,8 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .node.target { border-color: var(--accent); }
 .node-head { display: flex; align-items: center; gap: 8px; padding: 7px 9px; cursor: grab; }
 .node-head .grip { color: var(--muted); letter-spacing: -2px; user-select: none; }
-.node-head .fold { flex: none; white-space: nowrap; font-weight: 600; border-color: var(--accent); color: var(--accent); }
-.node-head .fold:hover { background: var(--accent); color: var(--accent-text); }
-.node-head .fold.closed { background: var(--accent); color: var(--accent-text); }
+.node-head .fold { flex: none; padding: 3px 12px; font-size: 14px; line-height: 1.2; font-weight: 700; border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+.node-head .fold:hover { background: #6a9dff; border-color: #6a9dff; }
 .node-head .node-type { font-weight: 600; white-space: nowrap; }
 .node-head .node-sum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node-body { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
@@ -79,7 +78,7 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .dropzone.over { border-color: var(--accent); background: #162036; }
 .when .repeat-row { display: flex; align-items: center; gap: 12px; margin: 6px 0; }
 .when .repeat-row select { width: auto; margin: 0; }
-.check.round input { appearance: none; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--muted); margin: 0 6px 0 0; vertical-align: middle; cursor: pointer; }
+.check.round input { appearance: none; box-sizing: border-box; flex: none; width: 18px; min-width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid var(--muted); margin: 0 6px 0 0; vertical-align: middle; cursor: pointer; }
 .check.round input:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 45%, transparent 50%); }
 .weekdays { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 6px; }
 .weekdays[hidden] { display: none; }
@@ -101,3 +100,7 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .path.named .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .path.named .badge { flex: none; font-weight: 400; }
 #task-list li.plain.bad { color: var(--bad); cursor: default; font-size: 12px; }
+.task-tabs { display: flex; gap: 6px; margin-top: 10px; }
+.task-tabs button { flex: 1; padding: 6px 8px; font-size: 13px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-tabs button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+fieldset.when.flash { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(79, 140, 255, 0.35); }

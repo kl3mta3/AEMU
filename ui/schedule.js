@@ -20,7 +20,8 @@ const sched = {
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const EVENT_NAMES = { session: 'Session', repo: 'Repository', script: 'Script', wait: 'Wait', saved: 'Saved Event', notify: 'Notify', runner: 'Runner' };
+const EVENT_NAMES = { session: 'Session', repo: 'Repository', script: 'Script', wait: 'Wait', saved: 'Saved Event', notify: 'Notify', hook: 'Webhook', hookout: 'Send webhook', runner: 'Runner' };
+const WATCHES = [['push', 'A commit is pushed'], ['release', 'A release is published'], ['tag', 'A tag is added'], ['pr_opened', 'A pull request is opened'], ['pr_merged', 'A pull request is merged'], ['run_done', 'An action run finishes']];
 const windowMode = new URLSearchParams(location.search).get('window') || '';
 
 function pad2(number) {
@@ -91,7 +92,7 @@ function shownTasks() {
 function occurrences(from, to) {
   const found = [];
   for (const task of shownTasks()) {
-    const start = parseWhen(task.when);
+    const start = task.timed === false ? null : parseWhen(task.when);
     if (!start) continue;
     const day = new Date(Math.max(from.getTime(), new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()));
     day.setHours(0, 0, 0, 0);
@@ -108,18 +109,21 @@ async function scheduleLoad() {
   const [list, saved, notify, runners] = await Promise.all([api('taskList'), api('savedList'), api('notifyList'), api('runnerList')]);
   const tasks = list.tasks.map(task => ({ ...task, key: `:${task.id}` }));
   const running = list.running.map(id => `:${id}`);
+  const waiting = (list.waiting || []).map(held => `:${held.task}`);
   const offline = [];
   await Promise.all(runners.map(async runner => {
     try {
       const remote = await api('runnerCall', { id: runner.id, op: 'taskList' });
       for (const task of remote.tasks) tasks.push({ ...task, key: `${runner.id}:${task.id}`, runnerId: runner.id, runnerName: runner.name });
       for (const id of remote.running) running.push(`${runner.id}:${id}`);
+      for (const held of remote.waiting || []) waiting.push(`${runner.id}:${held.task}`);
     } catch (error) {
       offline.push(`${runner.name}: ${error.message}`);
     }
   }));
   sched.tasks = tasks;
   sched.running = running;
+  sched.waiting = waiting;
   sched.saved = saved;
   sched.notify = notify;
   sched.runners = runners;
@@ -150,6 +154,7 @@ function scheduleBuild() {
         h('h2', null, 'Scheduled Tasks'),
         h('button', { class: 'primary', id: 'task-add-top', onclick: add, title: 'Add a Scheduled Task for the repository chosen above' }, 'Add')
       ),
+      h('div', { id: 'task-tabs', class: 'task-tabs', role: 'tablist', 'aria-label': 'Which tasks to list' }),
       h('ul', { id: 'task-list' }),
       h('div', { id: 'task-add-bottom' }, h('button', { onclick: add }, 'Add a Scheduled Task'))
     ),
@@ -186,6 +191,7 @@ function taskApi(task, op, body) {
 }
 
 function taskState(task) {
+  if ((sched.waiting || []).includes(task.key)) return ['active', 'Waiting for a webhook call'];
   if (sched.running.includes(task.key)) return ['active', 'Running now'];
   if (!task.enabled) return ['', 'Turned off'];
   if (task.last && task.last.ok === false) return ['failure', task.last.text || 'The last run failed'];
@@ -201,7 +207,11 @@ function taskMenu(event, task) {
     ['Edit', () => openTask(task.id, true, task.runnerId)],
     ['Copy', async () => { const made = await taskApi(task, 'taskCopy', { id: task.id }); await scheduleLoad(); taskChanged(); openTask(made.id, true, task.runnerId); }],
     null,
+    (sched.waiting || []).includes(task.key) ? ['Continue past the webhook', async () => { await taskApi(task, 'taskPass', { id: task.id }); toast('Continuing.'); await scheduleLoad(); }] : false,
     busy ? ['Stop the run', async () => { await taskApi(task, 'taskStop', { id: task.id }); toast('Stopping after the current event.'); }] : ['Run now', async () => { await taskApi(task, 'taskRun', { id: task.id }); toast(`Started${where}.`); await scheduleLoad(); }],
+    task.timed === false
+      ? ['Add to the schedule', () => { localStorage.setItem('aemu-task-schedule', task.id); openTask(task.id, true, task.runnerId); }]
+      : ['Remove from the schedule', async () => { await taskApi(task, 'taskSave', { task: { ...plain, timed: false } }); toast(`"${task.name}" is off the schedule and kept under Saved tasks.`); await scheduleLoad(); taskChanged(); }],
     [task.enabled ? 'Turn off' : 'Turn on', async () => { await taskApi(task, 'taskSave', { task: { ...plain, enabled: !task.enabled } }); await scheduleLoad(); taskChanged(); }],
     !task.runnerId && task.origin !== 'desktop' && !task.confirmed ? ['Allow its scripts on this PC', async () => { if (await ask(`"${task.name}" was made on another device. Allow its script events to run on this PC?`, 'Allow')) { await api('taskConfirm', { id: task.id }); await scheduleLoad(); } }] : false,
     ['Show past runs', () => showHistory(task)],
@@ -217,6 +227,9 @@ function taskMenu(event, task) {
 
 function nextText(task) {
   if (!task.enabled) return 'Off';
+  if (!task.next && (task.timed === false || (task.watch && task.watch.on) || (task.events[0] && task.events[0].type === 'hook'))) {
+    return task.watch && task.watch.on ? `When: ${(WATCHES.find(([id]) => id === task.watch.what) || ['', 'GitHub activity'])[1].toLowerCase()}` : task.events[0] && task.events[0].type === 'hook' ? 'When a webhook calls' : 'Only when started';
+  }
   if (!task.next) return task.last && task.last.missed ? 'Missed' : 'No more runs';
   const at = new Date(task.next);
   const today = ymd(new Date());
@@ -226,8 +239,20 @@ function nextText(task) {
   return `Next: ${day} ${clock(at)}`;
 }
 
+function taskTab() {
+  return localStorage.getItem('aemu-task-tab') === 'saved' ? 'saved' : 'scheduled';
+}
+
 function renderTaskList() {
-  const tasks = shownTasks().slice().sort((a, b) => (a.next || Infinity) - (b.next || Infinity) || a.name.localeCompare(b.name));
+  const all = shownTasks();
+  const tab = taskTab();
+  const count = { scheduled: all.filter(task => task.timed !== false).length, saved: all.filter(task => task.timed === false).length };
+  fill($('task-tabs'), [['scheduled', 'On the schedule', 'Tasks that run at a date and time. They appear on the calendar.'], ['saved', 'Saved tasks', 'Tasks with no date and time. They run when you start them, when a webhook calls, or when something happens on GitHub.']].map(([id, label, tip]) =>
+    h('button', { role: 'tab', class: tab === id ? 'on' : '', 'aria-selected': String(tab === id), title: tip, onclick: () => { localStorage.setItem('aemu-task-tab', id); renderTaskList(); } }, `${label} (${count[id]})`)));
+  const tasks = all.filter(task => (tab === 'saved') === (task.timed === false)).sort((a, b) => (a.next || Infinity) - (b.next || Infinity) || a.name.localeCompare(b.name));
+  const none = tab === 'saved'
+    ? 'No saved tasks. A task is saved here, off the schedule, when "At a date and time" is unticked, or when you choose "Remove from the schedule".'
+    : count.saved ? 'Nothing is on the schedule. Your tasks are under Saved tasks.' : 'No Scheduled Tasks yet.';
   fill($('task-list'), tasks.length
     ? tasks.map(task => {
         const [tone, said] = taskState(task);
@@ -236,13 +261,13 @@ function renderTaskList() {
           h('div', { class: 'stack' },
             h('div', { class: 'path named' }, h('span', { class: 'name' }, task.name), task.runnerId ? h('span', { class: 'badge', title: 'This task lives on a runner and is scheduled from there' }, task.runnerName) : null),
             h('div', { class: 'muted' }, `${task.repo}${task.branch ? ` · ${task.branch}` : ''}`),
-            h('div', { class: 'muted' }, `${repeatText(task)} · ${plural(task.events.length, 'event')}`)
+            h('div', { class: 'muted' }, `${task.timed === false ? 'Not on the schedule' : repeatText(task)} · ${plural(task.events.length, 'event')}`)
           ),
           h('div', { class: 'next' }, nextText(task)),
           h('button', { class: 'more', 'aria-label': `More for ${task.name}`, onclick: event => taskMenu(event, task) }, '...')
         );
       })
-    : h('li', { class: 'muted plain' }, sched.tasks.length ? 'No Scheduled Tasks match.' : 'No Scheduled Tasks yet.'),
+    : h('li', { class: 'muted plain' }, sched.search.trim() && sched.tasks.length ? 'No tasks match.' : none),
     sched.offline.map(line => h('li', { class: 'plain bad' }, `Could not reach a runner. ${line}`)));
 }
 

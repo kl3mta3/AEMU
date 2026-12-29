@@ -4,6 +4,7 @@
     ['notifications', 'Notifications'],
     ['runners', 'Runners'],
     ['remote', 'Remote control'],
+    ['webhooks', 'Webhooks'],
     ['devices', 'Authorised devices']
   ];
 
@@ -52,15 +53,20 @@
     { type: 'teams', label: 'Microsoft Teams', hint: 'Build channel', fields: [
       { key: 'secret', label: 'Webhook address', kind: 'secret', wide: true }
     ] },
+    { type: 'zoom', label: 'Zoom Team Chat', hint: 'Build channel', note: 'In Zoom, add the Incoming Webhook app, then type /inc connect and a name in the channel. Zoom sends you the endpoint address and the verification token.', fields: [
+      { key: 'secret', label: 'Endpoint address', kind: 'secret', wide: true },
+      { key: 'extra', label: 'Verification token', kind: 'extra' }
+    ] },
     { type: 'telegram', label: 'Telegram', hint: 'My phone', fields: [
       { key: 'secret', label: 'Bot token', kind: 'secret' },
       { key: 'chat', label: 'Chat ID', kind: 'text' }
     ] },
     { type: 'ntfy', label: 'ntfy', hint: 'My phone', fields: [
-      { key: 'server', label: 'Server', kind: 'text', placeholder: 'https://ntfy.sh' },
-      { key: 'topic', label: 'Topic', kind: 'text' },
+      { key: 'via', label: 'Server', kind: 'select', value: 'public', options: () => [['public', 'ntfy.sh (free, public)'], ...lists.runners.map(runner => [`runner:${runner.id}`, `Your runner ${runner.name}`]), ['custom', 'Another server (type its address)']] },
+      { key: 'server', label: 'Address, for another server only', kind: 'text', placeholder: 'https://ntfy.example.com' },
+      { key: 'topic', label: 'Topic', kind: 'text', placeholder: 'aemu-something-hard-to-guess' },
       { key: 'secret', label: 'Access token, optional', kind: 'secret', optional: true, wide: true }
-    ] },
+    ], note: 'In the ntfy app, subscribe to the same topic. For a runner or another server, tick "Use another server" there and enter its address. Anyone who knows the topic can read its messages, so make it long and hard to guess. A runner only accepts topics that AEMU has saved to it.' },
     { type: 'pushover', label: 'Pushover', hint: 'My phone', fields: [
       { key: 'secret', label: 'Application token', kind: 'secret' },
       { key: 'user', label: 'User key', kind: 'text' }
@@ -70,13 +76,17 @@
       { key: 'method', label: 'Method', kind: 'select', value: 'POST', options: [['POST', 'POST'], ['PUT', 'PUT'], ['GET', 'GET']] },
       { key: 'extra', label: 'Authorization header, optional', kind: 'extra', optional: true }
     ] },
-    { type: 'desktop', label: 'Desktop notice', hint: 'This computer', fields: [], note: 'Shows a notice on this computer.' }
+    { type: 'desktop', label: 'Desktop notice', hint: 'This computer', fields: [], note: 'Shows a notice on this computer.' },
+    { type: 'device', label: 'Paired device', hint: 'My iPhone', fields: [
+      { key: 'device', label: 'Device', kind: 'select', value: '', options: () => [['', lists.phones.length ? 'Choose a device' : 'No paired devices yet'], ...lists.phones.map(phone => [phone.id, phone.name || 'Phone'])] }
+    ], note: 'Sends the notice to AEMU on a phone paired with this PC under Remote control. If the phone allows notifications from AEMU, it arrives as a push even when the app is closed. Otherwise the phone gets it the next time AEMU is open and connected; up to 100 wait for it.' }
   ];
 
   const page = { tab: 'general', built: false, seq: 0, settings: null, nodes: [], inert: [] };
   const el = {};
 
-  const options = list => list.map(([value, label]) => h('option', { value }, label));
+  const lists = { runners: [], phones: [] };
+  const options = list => (typeof list === 'function' ? list() : list).map(([value, label]) => h('option', { value }, label));
   const card = (title, ...children) => h('section', { class: 'card' }, h('h2', null, title), children);
   const isOpen = () => !$('settings').hidden;
   const announce = () => window.dispatchEvent(new CustomEvent('aemu-notify-changed'));
@@ -118,6 +128,7 @@
   const show = name => {
     page.tab = TABS.some(([id]) => id === name) ? name : 'general';
     if (typeof remoteLeave === 'function') remoteLeave();
+    if (typeof hooksLeave === 'function') hooksLeave();
     if (typeof runnerPage !== 'undefined') runnerPage.panel = null;
     page.seq += 1;
     for (const [id] of TABS) {
@@ -131,8 +142,14 @@
     else if (page.tab === 'devices') load(() => api('hostGet').then(found => found.phones), renderDevices);
     else if (page.tab === 'runners') renderRunners(el.panel);
     else if (page.tab === 'remote') renderRemote(el.panel);
+    else if (page.tab === 'webhooks') renderHooks(el.panel);
     else if (page.nodes.some(node => node.dirty)) renderNotifications();
-    else load(() => api('notifyList'), list => {
+    else load(async () => {
+      const [list, runners, host] = await Promise.all([api('notifyList'), api('runnerList').catch(() => []), api('hostGet').catch(() => ({ phones: [] }))]);
+      lists.runners = Array.isArray(runners) ? runners : [];
+      lists.phones = (host && host.phones) || [];
+      return list;
+    }, list => {
       page.nodes = (Array.isArray(list) ? list : []).map(dest => makeNode(dest, false));
       renderNotifications();
     });
