@@ -152,7 +152,10 @@ function scheduleBuild() {
     h('section', { class: 'card', id: 'task-side' },
       h('div', { class: 'spread' },
         h('h2', null, 'Scheduled Tasks'),
-        h('button', { class: 'primary', id: 'task-add-top', onclick: add, title: 'Add a Scheduled Task for the repository chosen above' }, 'Add')
+        h('div', { class: 'row' },
+          h('button', { id: 'task-import', onclick: click => guard(click.target, importTask), title: 'Add a Scheduled Task from a file made with Export' }, 'Import'),
+          h('button', { class: 'primary', id: 'task-add-top', onclick: add, title: 'Add a Scheduled Task for the repository chosen above' }, 'Add')
+        )
       ),
       h('div', { id: 'task-tabs', class: 'task-tabs', role: 'tablist', 'aria-label': 'Which tasks to list' }),
       h('ul', { id: 'task-list' }),
@@ -199,6 +202,55 @@ function taskState(task) {
   return ['', 'Has not run yet'];
 }
 
+async function exportTask(task, plain) {
+  const result = await api('taskExport', task.runnerId ? { task: plain } : { id: task.id });
+  if (result.cancelled) return;
+  if (result.text) {
+    const link = h('a', { href: URL.createObjectURL(new Blob([result.text], { type: 'application/json' })), download: result.name || 'task.aemu-task.json' });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  }
+  const notes = result.notes || [];
+  toast(notes.length ? `Exported "${task.name}". ${notes.join(' ')}` : `Exported "${task.name}". Keys and tokens are not in the file.`, notes.length > 0);
+}
+
+function pickTaskFile() {
+  return new Promise(resolve => {
+    const box = h('input', { type: 'file', accept: '.json,application/json' });
+    box.addEventListener('change', async () => resolve(box.files[0] ? await box.files[0].text() : null));
+    box.addEventListener('cancel', () => resolve(null));
+    box.click();
+  });
+}
+
+async function importTask() {
+  let result;
+  if (tauri) {
+    result = await api('taskImport', {});
+  } else {
+    const text = await pickTaskFile();
+    if (text === null) return;
+    result = await api('taskImport', { text });
+  }
+  if (result.cancelled) return;
+  const draft = result.task;
+  const notes = result.notes || [];
+  const known = (app.repos || []).find(repo => repo.full.toLowerCase() === (draft.repo || '').toLowerCase());
+  if (known) {
+    draft.repo = known.full;
+  } else {
+    if (!app.repo) throw new Error(draft.repo ? `This task was made for ${draft.repo}, which is not in your repository list. Pick the repository to use at the top, then import again.` : 'Pick a repository at the top first, then import again.');
+    if (!(await ask(`This task was made for ${draft.repo || 'another repository'}, which is not in your repository list. Use ${app.repo} instead?`, 'Use it'))) return;
+    notes.push(`The file was made for ${draft.repo || 'another repository'}. It now uses ${app.repo}; check that each event's action and branch exist there.`);
+    draft.repo = app.repo;
+    draft.branch = $('branch').value || '';
+  }
+  if (result.scripts && !(await ask(`This file carries ${plural(result.scripts, 'script')} that would run on this PC. AEMU has put ${result.scripts === 1 ? 'it' : 'them'} in its scripts folder, and nothing runs unless you save the task. Only go on if you trust where the file came from, and read each script (Edit, on its event) before saving.`, 'Open it'))) return;
+  startEditor('task', '', draft.repo, draft.branch, false, '', { task: draft, notes });
+}
+
 async function sendToRunner(task, plain, runner) {
   if (task.events.some(event => event.type === 'runner')) {
     return void toast('This task already has a Runner block in it. Open it and move the block\'s events out first, or send them from the editor.', true);
@@ -219,6 +271,7 @@ function taskMenu(event, task) {
   popMenu(event, [
     ['Edit', () => openTask(task.id, true, task.runnerId)],
     ['Copy', async () => { const made = await taskApi(task, 'taskCopy', { id: task.id }); await scheduleLoad(); taskChanged(); openTask(made.id, true, task.runnerId); }],
+    ['Export', () => exportTask(task, plain)],
     null,
     (sched.waiting || []).includes(task.key) ? ['Continue past the webhook', async () => { await taskApi(task, 'taskPass', { id: task.id }); toast('Continuing.'); await scheduleLoad(); }] : false,
     busy ? ['Stop the run', async () => { await taskApi(task, 'taskStop', { id: task.id }); toast('Stopping after the current event.'); }] : ['Run now', async () => { await taskApi(task, 'taskRun', { id: task.id }); toast(`Started${where}.`); await scheduleLoad(); }],

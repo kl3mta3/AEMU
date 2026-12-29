@@ -114,3 +114,6 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .task-tabs.three { gap: 4px; }
 .task-tabs.three button { font-size: 12px; padding: 6px 4px; }
 fieldset.when.flash { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(79, 140, 255, 0.35); }
+.import-notes ul { margin: 6px 0 0; padding-left: 18px; }
+.import-notes li { margin: 3px 0; }
+#task-side .spread .row { display: flex; gap: 6px; }

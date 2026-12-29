@@ -600,11 +600,15 @@ function renderTaskEditor(ed) {
   ));
   return [
     h('div', { class: 'spread' },
-      h('h2', null, task.id ? 'Scheduled Task' : 'New Scheduled Task'),
+      h('h2', null, task.id ? 'Scheduled Task' : ed.imported ? 'Imported Scheduled Task' : 'New Scheduled Task'),
       h('button', { onclick: () => closeEditor(ed) }, 'Close')
     ),
     field('Name', h('input', { value: task.name, placeholder: 'Nightly build', oninput: box => { task.name = box.target.value; } })),
     h('p', { class: 'muted' }, `Repository: ${task.repo}${task.branch ? ` · branch ${task.branch}` : ''}`),
+    ed.imported ? h('div', { class: 'note import-notes' },
+      h('strong', null, 'This task came from a file. Nothing is added until you press Save.'),
+      (ed.notes || []).length ? h('ul', null, ed.notes.map(line => h('li', null, line))) : null
+    ) : null,
     task.id ? h('p', { class: 'muted' }, 'Task ID for webhook calls: ', h('code', null, task.id), ' ', h('button', { class: 'quiet', onclick: () => copyText(task.id, 'Task ID') }, 'Copy')) : null,
     h('h3', null, 'Scheduled Events'),
     task.events.length ? null : h('p', { class: 'muted' }, 'No events yet. Click + to add the first one. They run in order, top to bottom.'),
@@ -715,7 +719,7 @@ function closeEditor(ed) {
   ed.root.remove();
 }
 
-async function startEditor(kind, id, repo, branch, isWindow, runnerId) {
+async function startEditor(kind, id, repo, branch, isWindow, runnerId, draft) {
   const panel = h('div', { class: 'panel editor', role: 'dialog', 'aria-label': kind === 'task' ? 'Scheduled Task' : 'Saved Event' }, h('p', { class: 'muted' }, 'Loading'));
   const root = h('div', { class: isWindow ? 'window-page' : 'modal' }, panel);
   document.body.append(root);
@@ -735,6 +739,17 @@ async function startEditor(kind, id, repo, branch, isWindow, runnerId) {
         if (ed.runnerId) ed.task.events = [{ id: newId(), type: 'runner', runner: ed.runnerId, onFail: 'stop', collapsed: false, title: '', events: ed.task.events }];
         ed.repo = found.repo;
         ed.branch = found.branch;
+      } else if (draft) {
+        ed.task = JSON.parse(JSON.stringify(draft.task));
+        ed.notes = [...(draft.notes || [])];
+        ed.imported = true;
+        const set = parseWhen(ed.task.when);
+        if (ed.task.timed !== false && (!set || (!(ed.task.repeat && ed.task.repeat.on) && set.getTime() < Date.now()))) {
+          const soon = new Date(Date.now() + 3600000);
+          soon.setMinutes(0, 0, 0);
+          ed.task.when = whenValue(soon);
+          ed.notes.push('The date and time in the file had passed or was missing, so it is set to the next hour. Pick the one you want under "When it runs".');
+        }
       } else {
         const soon = new Date(Date.now() + 3600000);
         soon.setMinutes(0, 0, 0);

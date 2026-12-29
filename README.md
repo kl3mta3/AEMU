@@ -206,6 +206,9 @@ A **Scheduled Task** belongs to the repository and branch chosen at the top. It 
 The task list has two tabs, and a third, **Runner**, once you have added a runner. **Runner** lists the tasks that live on your runners; right-click one to edit it, run it or remove it from the runner. To move a task from this PC to a runner, right-click it and choose **Send to** and the runner's name. **On the schedule** holds tasks that run at a date and time. **Saved tasks** holds tasks with no date and time: they run when you start them, when a webhook calls, or when something happens on GitHub.
 
 - To take a task off the schedule without deleting it, open its **...** menu and choose **Remove from the schedule**. It moves to Saved tasks.
+- **Export** in a task's **...** menu saves the task as a `.aemu-task.json` file: its name, repository, branch, timing and every event, with scripts included. Keys and tokens are never put in the file: a webhook's header value and a webhook event's chosen keys are left out, and notifications and runners are recorded by name only.
+- **Import**, beside **Add**, opens such a file in the task editor. Nothing is added until you press **Save task**. A note at the top lists what to fill in again, such as a header value, or a notification or runner that does not exist on this PC. If the file was made for a repository you cannot reach, AEMU offers the repository chosen at the top instead.
+  - A file that carries scripts asks first, because they would run on this PC. AEMU puts them in its scripts folder under a new name if a different script of that name is already there; read each one before saving.
 - To put a saved task on the schedule, choose **Add to the schedule** in its **...** menu. The task opens at **When it runs** with **At a date and time** ticked, ready for you to set the time and any repeat.
 
 **See the schedule**
