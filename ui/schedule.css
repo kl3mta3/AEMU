@@ -66,6 +66,14 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .node-head .fold { flex: none; padding: 3px 12px; font-size: 14px; line-height: 1.2; font-weight: 700; border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
 .node-head .fold:hover { background: #6a9dff; border-color: #6a9dff; }
 .node-head .node-type { font-weight: 600; white-space: nowrap; }
+.node-head .node-on { flex: none; display: flex; align-items: center; margin: 0; cursor: pointer; }
+.node-head .node-on input { position: relative; appearance: none; width: 30px; height: 17px; margin: 0; padding: 0; border: 1px solid #3a4252; border-radius: 9px; background: #232936; cursor: pointer; box-sizing: border-box; flex: none; }
+.node-head .node-on input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--muted); transition: left 0.12s; }
+.node-head .node-on input:checked { background: var(--accent); border-color: var(--accent); }
+.node-head .node-on input:checked::after { left: 15px; background: #fff; }
+.node.off > .node-head .node-type, .node.off > .node-head .node-sum { opacity: 0.5; text-decoration: line-through; }
+.node.off > .node-body { opacity: 0.55; }
+.badge.off { background: #2a2f3a; color: var(--muted); }
 .node-head .node-sum { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node-body { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
 .panel > .node-body { border: 1px solid var(--line); border-radius: 8px; padding-top: 10px; }

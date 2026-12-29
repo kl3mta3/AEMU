@@ -227,8 +227,8 @@ function taskMenu(event, task) {
 
 function nextText(task) {
   if (!task.enabled) return 'Off';
-  if (!task.next && (task.timed === false || (task.watch && task.watch.on) || (task.events[0] && task.events[0].type === 'hook'))) {
-    return task.watch && task.watch.on ? `When: ${(WATCHES.find(([id]) => id === task.watch.what) || ['', 'GitHub activity'])[1].toLowerCase()}` : task.events[0] && task.events[0].type === 'hook' ? 'When a webhook calls' : 'Only when started';
+  if (!task.next && (task.timed === false || (task.watch && task.watch.on) || (task.events.find(event => !event.off) || {}).type === 'hook')) {
+    return task.watch && task.watch.on ? `When: ${(WATCHES.find(([id]) => id === task.watch.what) || ['', 'GitHub activity'])[1].toLowerCase()}` : (task.events.find(event => !event.off) || {}).type === 'hook' ? 'When a webhook calls' : 'Only when started';
   }
   if (!task.next) return task.last && task.last.missed ? 'Missed' : 'No more runs';
   const at = new Date(task.next);
@@ -261,7 +261,7 @@ function renderTaskList() {
           h('div', { class: 'stack' },
             h('div', { class: 'path named' }, h('span', { class: 'name' }, task.name), task.runnerId ? h('span', { class: 'badge', title: 'This task lives on a runner and is scheduled from there' }, task.runnerName) : null),
             h('div', { class: 'muted' }, `${task.repo}${task.branch ? ` · ${task.branch}` : ''}`),
-            h('div', { class: 'muted' }, `${task.timed === false ? 'Not on the schedule' : repeatText(task)} · ${plural(task.events.length, 'event')}`)
+            h('div', { class: 'muted' }, `${task.timed === false ? 'Not on the schedule' : repeatText(task)} · ${plural(task.events.length, 'event')}${task.events.some(event => event.off) ? `, ${task.events.filter(event => event.off).length} off` : ''}`)
           ),
           h('div', { class: 'next' }, nextText(task)),
           h('button', { class: 'more', 'aria-label': `More for ${task.name}`, onclick: event => taskMenu(event, task) }, '...')
@@ -423,7 +423,7 @@ async function showHistory(task) {
             h('span', { class: row.ok ? 'good' : 'bad' }, row.ok ? 'Worked' : row.body.kind === 'missed' ? 'Missed' : 'Failed')
           ),
           h('div', { class: 'muted' }, `${row.body.reason || ''} ${row.body.text || ''}`.trim()),
-          (row.body.steps || []).map(step => h('div', { class: `step ${step.ok ? 'good' : 'bad'}` }, `${step.ok ? 'OK' : 'Failed'}: ${step.label} — ${step.text}`))
+          (row.body.steps || []).map(step => h('div', { class: `step ${step.skipped ? 'skipped' : step.ok ? 'good' : 'bad'}` }, `${step.skipped ? 'Skipped' : step.ok ? 'OK' : 'Failed'}: ${step.label} — ${step.text}`))
         ))
       : h('li', { class: 'muted plain' }, 'This task has not run yet.'))
   ));

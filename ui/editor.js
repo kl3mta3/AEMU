@@ -502,15 +502,21 @@ function nodeMenu(ed, click, index, list) {
   ]);
 }
 
+function firstOn(task) {
+  return (task.events || []).find(event => !event.off);
+}
+
 function renderNode(ed, event, index, list, where) {
   const redraw = () => renderEditor(ed);
-  const node = h('li', { class: `node${event.collapsed ? ' closed' : ''}${event.type === 'runner' ? ' runner' : ''}` });
+  const node = h('li', { class: `node${event.collapsed ? ' closed' : ''}${event.type === 'runner' ? ' runner' : ''}${event.off ? ' off' : ''}` });
   const head = h('div', { class: 'node-head', draggable: 'true', title: 'Drag to reorder' },
     h('span', { class: 'grip', 'aria-hidden': 'true' }, '⋮⋮'),
     h('span', { class: 'node-type' }, `${index + 1}. ${EVENT_NAMES[event.type]}`),
     h('span', { class: 'node-sum muted' }, eventSummary(ed, event)),
     event.type === 'script' ? h('span', { class: 'badge warn' }, where ? 'Runner' : 'This PC') : null,
     event.type === 'runner' ? h('span', { class: 'badge' }, 'Runner') : null,
+    event.off ? h('span', { class: 'badge off' }, 'Off') : null,
+    h('label', { class: 'node-on', title: event.off ? 'Switched off: the task skips this event. Tick to switch it on.' : 'Switched on. Untick to have the task skip this event without removing it.' }, h('input', { type: 'checkbox', checked: !event.off, 'aria-label': 'Run this event', onchange: box => { if (box.target.checked) delete event.off; else event.off = true; redraw(); } })),
     h('button', { class: 'more', 'aria-label': 'Event options', onclick: click => nodeMenu(ed, click, index, list) }, '...'),
     h('button', { class: `fold${event.collapsed ? ' closed' : ''}`, title: event.collapsed ? 'Show this event\'s settings again.' : 'Minimise this event to its top line.', 'aria-label': event.collapsed ? 'Expand' : 'Minimise', 'aria-expanded': String(!event.collapsed), onclick: () => { event.collapsed = !event.collapsed; redraw(); } }, event.collapsed ? '▾' : '▴')
   );
@@ -531,7 +537,7 @@ function renderNode(ed, event, index, list, where) {
   head.addEventListener('dragend', () => { ed.dragging = undefined; });
   node.append(head);
   const whole = !!ed.task && ed.task.events.length === 1 && ed.task.events[0].type === 'runner' && ed.task.events[0].events === list;
-  const first = index === 0 && !!ed.task && (list === ed.task.events || whole);
+  const first = !event.off && list.findIndex(each => !each.off) === index && !!ed.task && (list === ed.task.events || whole);
   if (!event.collapsed) node.append(h('div', { class: 'node-body' }, eventBody(ed, event, redraw, where, first)));
   return node;
 }
@@ -624,8 +630,8 @@ function renderTaskEditor(ed) {
       task.watch.on && task.watch.what === 'run_done' ? field('With this result', choice([['any', 'Any result'], ['success', 'It succeeded'], ['failure', 'It failed']], task.watch.result || 'any', value => { task.watch.result = value; })) : null,
       task.watch.on && task.watch.what === 'run_done' ? h('p', { class: 'note' }, 'If this task itself starts an action in this repository, name a different action file here, or the task will start itself again each time it finishes.') : null,
       task.watch.on ? h('p', { class: 'muted' }, `Watches ${task.repo}. Only things that happen after you save the task count.`) : null,
-      task.events[0] && task.events[0].type === 'hook' ? h('p', { class: 'muted' }, 'This task also starts when a webhook call matches its first event.') : null,
-      task.timed === false && !task.watch.on && !(task.events[0] && task.events[0].type === 'hook') ? h('p', { class: 'muted' }, 'With nothing ticked, the task only runs when you start it by hand or a webhook call runs it by name or ID.') : null
+      firstOn(task) && firstOn(task).type === 'hook' ? h('p', { class: 'muted' }, 'This task also starts when a webhook call matches its first event.') : null,
+      task.timed === false && !task.watch.on && !(firstOn(task) && firstOn(task).type === 'hook') ? h('p', { class: 'muted' }, 'With nothing ticked, the task only runs when you start it by hand or a webhook call runs it by name or ID.') : null
     ),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: task.enabled, onchange: box => { task.enabled = box.target.checked; } }), 'This task is turned on'),
     h('div', { class: 'row end' },

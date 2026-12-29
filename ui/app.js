@@ -294,10 +294,98 @@ async function copyCode() {
   }
 }
 
+function ownerHidden() {
+  try {
+    const all = JSON.parse(localStorage.getItem('aemu-hidden-orgs') || '{}');
+    const mine = all[app.state.user.login];
+    return Array.isArray(mine) ? mine : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function ownerHide(owner, hide) {
+  let all = {};
+  try {
+    all = JSON.parse(localStorage.getItem('aemu-hidden-orgs') || '{}') || {};
+  } catch (error) {}
+  const mine = ownerHidden().filter(name => name !== owner);
+  if (hide) mine.push(owner);
+  all[app.state.user.login] = mine;
+  localStorage.setItem('aemu-hidden-orgs', JSON.stringify(all));
+}
+
+function ownerSync() {
+  const button = $('owner-button');
+  if (!button) return;
+  const select = $('owner-filter');
+  const chosen = select.options[select.selectedIndex];
+  fill(button, h('span', {}, chosen ? chosen.textContent : ''));
+  button.hidden = false;
+  button.disabled = !chosen || !chosen.value;
+  select.classList.add('swapped');
+}
+
+function ownerPick(owner) {
+  const select = $('owner-filter');
+  if (select.value === owner) return ownerSync();
+  select.value = owner;
+  select.dispatchEvent(new Event('change'));
+}
+
+function ownerOpen(keep) {
+  const menu = $('menu');
+  const button = $('owner-button');
+  if (!keep && !menu.hidden && menu.dataset.name === 'owners') return closeMenu();
+  closeMenu();
+  const select = $('owner-filter');
+  const me = app.state.user.login;
+  const hidden = ownerHidden();
+  const names = [...select.options].filter(option => option.value);
+  const gone = names.filter(option => option.value !== me && hidden.includes(option.value));
+  const rows = names.filter(option => app.ownerShowHidden || !gone.includes(option)).map(option => {
+    const isHidden = gone.includes(option);
+    const row = h('button', {
+      role: 'menuitem',
+      class: [option.value === select.value ? 'selected' : '', isHidden ? 'dim' : ''].filter(Boolean).join(' '),
+      title: option.value === me ? '' : (isHidden ? 'Right-click to show it in this list again' : 'Right-click to hide it from this list'),
+      onclick: () => { closeMenu(); ownerPick(option.value); }
+    }, isHidden ? `${option.textContent} (hidden)` : option.textContent);
+    row.addEventListener('contextmenu', event => {
+      if (option.value === me) {
+        event.preventDefault();
+        return;
+      }
+      popMenu(event, [[isHidden ? `Show ${option.value} in this list` : `Hide ${option.value} from this list`, () => {
+        ownerHide(option.value, !isHidden);
+        if (!isHidden && select.value === option.value) ownerPick(me);
+        setTimeout(() => ownerOpen(true), 0);
+      }]]);
+    });
+    return row;
+  });
+  const toggle = h('button', {
+    role: 'menuitem',
+    class: 'toggle',
+    disabled: !gone.length,
+    onclick: event => { event.stopPropagation(); app.ownerShowHidden = !app.ownerShowHidden; ownerOpen(true); }
+  }, !gone.length ? 'No hidden organizations' : app.ownerShowHidden ? 'Hide hidden' : `View hidden (${gone.length})`);
+  if (!gone.length) app.ownerShowHidden = false;
+  menu.dataset.name = 'owners';
+  menu.classList.add('owners');
+  fill(menu, rows, h('hr'), toggle);
+  menu.hidden = false;
+  const box = button.getBoundingClientRect();
+  menu.style.minWidth = `${box.width}px`;
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(box.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
+}
+
 async function loadRepos() {
   const error = $('repo-error');
   error.hidden = true;
   fill($('owner-filter'), h('option', { value: '' }, 'Loading'));
+  ownerSync();
   fill($('repo-select'), h('option', { value: '' }, 'Loading'));
   $('repo-select').disabled = true;
   let result;
@@ -305,6 +393,7 @@ async function loadRepos() {
     result = await api('repos');
   } catch (failure) {
     fill($('owner-filter'), h('option', { value: '' }, 'Could not load'));
+    ownerSync();
     fill($('repo-select'), h('option', { value: '' }, 'Could not load'));
     error.textContent = `GitHub did not return your repositories: ${failure.message}`;
     error.hidden = false;
@@ -328,6 +417,7 @@ async function loadRepos() {
     h('option', { value: result.pickUrl || result.manageUrl || '' }, missing.length ? 'Another account (choose on GitHub)' : 'Choose the account on GitHub')
   );
   if (last.owner && (last.owner === me || orgs.includes(last.owner))) $('owner-filter').value = last.owner;
+  ownerSync();
   renderRepos();
   loadMinutes();
   if (last.repo && app.repos.some(repo => repo.full === last.repo && repo.owner === $('owner-filter').value)) {
@@ -1525,6 +1615,13 @@ async function cancelRun(run) {
   setTimeout(() => loadRuns().catch(() => {}), 3000);
 }
 
+async function rerunRun(run, failed) {
+  await api('rerun', { repo: app.repo, id: run.id, failed });
+  toast(failed ? 'Running the failed jobs again.' : 'Running it again.');
+  app.watchUntil = Date.now() + 60000;
+  setTimeout(() => loadRuns().catch(() => {}), 3000);
+}
+
 function popMenu(event, items) {
   event.preventDefault();
   event.stopPropagation();
@@ -1562,6 +1659,8 @@ function runMenu(event, run) {
     ['View on GitHub', () => openExternal(run.url)],
     ['Copy link', () => copyText(run.url, 'Link')],
     null,
+    ['Run again', () => rerunRun(run, false), run.status !== 'completed'],
+    ['Run failed jobs again', () => rerunRun(run, true), run.status !== 'completed' || !['failure', 'timed_out', 'cancelled'].includes(run.conclusion)],
     ['Cancel run', () => cancelRun(run), run.status === 'completed']
   ]);
 }
@@ -2053,6 +2152,7 @@ async function locate() {
   const found = (app.repos || []).find(repo => repo.full.toLowerCase() === result.repo.toLowerCase());
   if (!found) throw new Error(`That folder belongs to ${result.repo}, which is not in your repository list.`);
   $('owner-filter').value = found.owner;
+  ownerSync();
   app.repo = found.full;
   renderRepos();
   setTab('repo');
@@ -2201,7 +2301,8 @@ function menuItems(name) {
 
 function closeMenu() {
   $('menu').hidden = true;
-  $('menu').classList.remove('builds');
+  $('menu').classList.remove('builds', 'owners');
+  $('menu').style.minWidth = '';
   $('menu').dataset.name = '';
   document.querySelectorAll('.menubar button').forEach(button => button.setAttribute('aria-expanded', 'false'));
 }
@@ -2304,6 +2405,7 @@ $('new-repo-create').addEventListener('click', event =>
     await loadRepos();
     if (!app.repos.some(repo => repo.full === made.full)) app.repos.push(made);
     $('owner-filter').value = made.owner;
+    ownerSync();
     app.repo = made.full;
     renderRepos();
     await selectRepo(made.full);
@@ -2345,7 +2447,8 @@ $('login-token').addEventListener('click', event =>
     await refreshState();
   })
 );
-$('owner-filter').addEventListener('change', () => { clearRepo(); renderRepos(); remember(); loadMinutes(); });
+$('owner-filter').addEventListener('change', () => { ownerSync(); clearRepo(); renderRepos(); remember(); loadMinutes(); });
+if ($('owner-button')) $('owner-button').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); ownerOpen(); });
 $('repo-select').addEventListener('change', event => {
   if (event.target.value) selectRepo(event.target.value);
   else clearRepo();
