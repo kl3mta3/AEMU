@@ -342,7 +342,7 @@ On a runner, script events run on the server, repository events use the runner's
 
 ## Building and releasing from GitHub
 
-Four workflows in `.github/workflows` build and test AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
+Five workflows in `.github/workflows` build and test AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
 
 **Windows build** (`release-windows.yml`)
 
@@ -378,6 +378,17 @@ Four workflows in `.github/workflows` build and test AEMU on GitHub's machines. 
 - **Runner:** it asks the runner's relay for a made-up computer, as a phone does, and expects to be told none is waiting. With `AEMU_TEST_RUNNER_TOKEN` set to a paired device's token it does the full link instead.
 - Addresses come from secrets, so they never show in the log: `AEMU_TEST_RELAY_URL`, `AEMU_TEST_RUNNER_URL`, and `AEMU_TEST_RELAY_KEY` if the relay has an access key.
 - A relay that checks purchases answers the phone side with a request for proof. The test reports that as a note, since it has no purchase to show.
+
+**Mac App Store screenshots** (`mac-screenshots.yml`)
+
+- Builds a test copy of AEMU, opens its real screens in a browser the size of a Mac window, signs in, picks the repository you name and saves five pictures: the runs list, a run's details, the schedule, the task editor and Settings, Notifications.
+- Needs one repository secret, `SCREENSHOT_TOKEN`: a GitHub token that can read the repository to show. The pictures show that account's name and picture, and the repository's runs.
+- **Repository** is `owner/name`. **Action** is optional: a file name such as `build.yml`, shown picked.
+- **Picture size** is one of the four sizes App Store Connect accepts for a Mac app; `2880x1800` is the sharpest. The files are PNG with no transparency.
+- **Add sample Scheduled Tasks and notifications** fills the schedule and Settings with made-up examples so those screens are not empty. They exist only in the test copy on GitHub's machine.
+- **Machine** is a Mac by default, so the text and controls look as they do on a Mac. Pick `windows-latest` if no Mac is free; the layout is the same but the font is Windows's.
+- The pictures show the app's contents without the macOS window frame. They are in the **AEMU-mac-screenshots** download on the run.
+- To run it on your own computer: `npm install --no-save playwright`, `npx playwright install webkit`, build the test copy with `cargo build --manifest-path src-tauri/Cargo.toml`, then set `SHOT_TOKEN` and `SHOT_REPO` and run `node scripts/mac-screenshots.mjs`.
 
 ## Console
 

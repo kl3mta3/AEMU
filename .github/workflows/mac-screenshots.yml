@@ -1,0 +1,109 @@
+name: Mac App Store screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repository to show in the pictures, as owner/name
+        type: string
+        required: true
+      action:
+        description: Action file to show picked, such as build.yml (optional)
+        type: string
+        default: ''
+      size:
+        description: Picture size
+        type: choice
+        default: 2880x1800
+        options:
+          - 2880x1800
+          - 2560x1600
+          - 1440x900
+          - 1280x800
+      samples:
+        description: Add sample Scheduled Tasks and notifications for the pictures
+        type: boolean
+        default: true
+      machine:
+        description: Machine to take them on (a Mac gives Mac fonts and controls)
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
+          - windows-latest
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    name: Take the pictures
+    runs-on: ${{ inputs.machine || 'macos-latest' }}
+    timeout-minutes: 60
+    steps:
+      - name: Check the settings this needs
+        shell: bash
+        env:
+          SHOT_TOKEN: ${{ secrets.SCREENSHOT_TOKEN }}
+        run: |
+          if [ -z "$SHOT_TOKEN" ]; then
+            echo "::error::Add a repository secret named SCREENSHOT_TOKEN: a GitHub token that can read the repository to show."
+            exit 1
+          fi
+
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Reuse earlier Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: mac-screenshots
+
+      - name: Build the test copy
+        shell: bash
+        run: cargo build --manifest-path src-tauri/Cargo.toml
+
+      - name: Install the browser that takes the pictures
+        shell: bash
+        run: |
+          npm install --no-save playwright
+          npx playwright install webkit
+
+      - name: Take the pictures
+        shell: bash
+        env:
+          SHOT_TOKEN: ${{ secrets.SCREENSHOT_TOKEN }}
+          SHOT_REPO: ${{ inputs.repo }}
+          SHOT_WORKFLOW: ${{ inputs.action }}
+          SHOT_SIZE: ${{ inputs.size }}
+          SHOT_SAMPLES: ${{ inputs.samples }}
+          SHOT_OUT: screenshots
+        run: node scripts/mac-screenshots.mjs
+
+      - name: Keep the pictures
+        uses: actions/upload-artifact@v4
+        with:
+          name: AEMU-mac-screenshots-${{ github.run_number }}
+          path: screenshots
+          if-no-files-found: error
+
+      - name: Say what happened
+        shell: bash
+        env:
+          SHOT_SIZE: ${{ inputs.size }}
+        run: |
+          {
+            echo "Pictures are in the AEMU-mac-screenshots-${{ github.run_number }} download on this run."
+            echo ""
+            echo "They are $SHOT_SIZE PNG files with no transparency, for the macOS screenshots box in App Store Connect."
+          } >> "$GITHUB_STEP_SUMMARY"
