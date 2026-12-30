@@ -1174,7 +1174,7 @@ impl Core {
                 let name = user["login"].as_str().unwrap_or("someone").to_string();
                 self.session.lock().unwrap().user = Some(user);
                 self.keep_login();
-                self.fire("log_on", "AEMU signed in", &format!("AEMU signed in to GitHub as {name}."));
+                self.fire("log_on", "", "AEMU signed in", &format!("AEMU signed in to GitHub as {name}."));
                 Ok(())
             }
             Err(error) => {
@@ -1933,9 +1933,9 @@ impl Core {
         };
         if let Some(what) = said {
             match &result {
-                Ok(found) if found["result"] == "conflicts" => self.fire("repo_error", "Repository conflict", &format!("{what} in {repo} hit conflicts.")),
-                Ok(_) => self.fire("repo_success", "Repository updated", &format!("{what} in {repo} worked.")),
-                Err(error) => self.fire("repo_error", "Repository error", &format!("{what} in {repo} failed: {}", error.message)),
+                Ok(found) if found["result"] == "conflicts" => self.fire("repo_error", &repo, "Repository conflict", &format!("{what} in {repo} hit conflicts.")),
+                Ok(_) => self.fire("repo_success", &repo, "Repository updated", &format!("{what} in {repo} worked.")),
+                Err(error) => self.fire("repo_error", &repo, "Repository error", &format!("{what} in {repo} failed: {}", error.message)),
             }
         }
         result

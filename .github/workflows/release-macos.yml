@@ -204,6 +204,14 @@ jobs:
             echo "::error::Add these secrets in the repository's Settings, Secrets and variables, Actions:$missing. They are the same App Store Connect key and team the iPhone build uses."
             exit 1
           fi
+          wrong=""
+          [[ "$APPLE_API_ISSUER" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] || wrong="$wrong APPLE_API_ISSUER should be the Issuer ID shown above the list of keys in App Store Connect, in the form 12345678-abcd-abcd-abcd-1234567890ab, with nothing before or after it."
+          [[ "$APPLE_API_KEY_ID" =~ ^[0-9A-Z]{10}$ ]] || wrong="$wrong APPLE_API_KEY_ID should be the 10 character Key ID from the same list, the XXXXXXXXXX in the file name AuthKey_XXXXXXXXXX.p8, with nothing before or after it."
+          [[ "$TEAM_ID" =~ ^[0-9A-Z]{10}$ ]] || wrong="$wrong APPLE_TEAM_ID should be the 10 character Team ID from developer.apple.com, Membership details, with nothing before or after it."
+          if [ -n "$wrong" ]; then
+            echo "::error::$wrong"
+            exit 1
+          fi
           echo "Building for the bundle ID $MAC_BUNDLE_ID"
           echo "SIGN_DIR=$RUNNER_TEMP/aemu-sign" >> "$GITHUB_ENV"
 
@@ -291,6 +299,9 @@ jobs:
               try {
                 why = JSON.parse(text).errors.map((one) => one.detail || one.title).join(" ");
               } catch (error) {}
+              if (answer.status === 401) {
+                why = "Apple did not accept the App Store Connect key. APPLE_API_ISSUER, APPLE_API_KEY_ID and APPLE_API_PRIVATE_KEY must all come from the same key: a Team key listed under Users and Access, Integrations, App Store Connect API, that has not been revoked. The Key ID must be the one in that .p8 file's name. An Individual key does not work here. Apple said: " + why;
+              }
               throw new Error(method + " " + route.split("?")[0] + " answered " + answer.status + ": " + why);
             }
             return text ? JSON.parse(text) : {};

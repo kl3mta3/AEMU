@@ -510,6 +510,7 @@ function renderRepos() {
 function resetRepo(full) {
   app.repo = full;
   app.info = null;
+  app.specs.clear();
   app.local = null;
   app.branch = null;
   app.filter = '';
@@ -730,6 +731,22 @@ async function loadSpec(file) {
     app.specs.set(id, { startable: false, inputs: [], error: error.message });
   }
   if ($('workflow').value === file) renderInputs();
+}
+
+async function freshSpec() {
+  const file = $('workflow').value;
+  const id = specKey(file);
+  const had = app.specs.get(id);
+  if (!had || !app.repo || !/\.ya?ml$/i.test(file)) return;
+  let now;
+  try {
+    now = await api('workflow', { repo: app.repo, file, ref: $('branch').value });
+  } catch {
+    return;
+  }
+  if (app.specs.get(id) !== had || JSON.stringify(now) === JSON.stringify(had)) return;
+  app.specs.set(id, now);
+  if ($('workflow').value === file && specKey(file) === id) renderInputs();
 }
 
 const QUALITY_KBPS = { 360: 700, 480: 1200, 720: 2500, 1080: 5000 };
@@ -2471,7 +2488,7 @@ window.addEventListener('focus', () => {
 $('platform').addEventListener('change', renderVersions);
 $('platform').addEventListener('change', () => renderInputs());
 $('version').addEventListener('change', renderDevices);
-$('workflow').addEventListener('change', renderInputs);
+$('workflow').addEventListener('change', () => { renderInputs(); freshSpec(); });
 $('branch').addEventListener('change', event => {
   const name = event.target.value;
   const local = app.local && app.local.local ? app.local : null;

@@ -80,8 +80,8 @@
     { type: 'webhook', label: 'Webhook', hint: 'Build server', fields: [
       { key: 'secret', label: 'Address', kind: 'secret', wide: true },
       { key: 'method', label: 'Method', kind: 'select', value: 'POST', options: [['POST', 'POST'], ['PUT', 'PUT'], ['GET', 'GET']] },
-      { key: 'extra', label: 'Authorization header, optional', kind: 'extra', optional: true }
-    ] },
+      { key: 'extra', label: 'API key or Authorization header, optional', kind: 'extra', optional: true, placeholder: 'An API key or token' }
+    ], note: 'An API key or token typed on its own is sent as "Authorization: Bearer" followed by the key. To send something else, type the whole header value, such as "Basic abc123". Test shows what the server answered. For a Coolify deploy webhook, paste the Deploy Webhook address, choose GET, and put a Coolify API token in the key box.' },
     { type: 'desktop', label: 'Desktop notice', hint: 'This computer', fields: [], note: 'Shows a notice on this computer.' },
     { type: 'device', label: 'Paired device', hint: 'My iPhone', fields: [
       { key: 'device', label: 'Device', kind: 'select', value: '', options: () => [['', lists.phones.length ? 'Choose a device' : 'No paired devices yet'], ...lists.phones.map(phone => [phone.id, phone.name || 'Phone'])] }
@@ -351,6 +351,66 @@
       }))
     );
 
+    const picked = new Map();
+    const limit = h('input', { type: 'checkbox' });
+    const limitText = h('span');
+    const repoButton = h('button', { type: 'button', class: 'settings-repo-button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' });
+    const repoFind = h('input', { type: 'search', placeholder: 'Find a repository', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Find a repository' });
+    const repoList = h('div', { class: 'settings-repo-list', role: 'listbox', 'aria-multiselectable': 'true', 'aria-label': 'Repositories' });
+    const repoPanel = h('div', { class: 'settings-repo-panel', hidden: true }, repoFind, repoList);
+    const repoPick = h('div', { class: 'settings-repo-pick' }, repoButton, repoPanel);
+    const repoNames = () => {
+      const names = new Map(((typeof app !== 'undefined' && app.repos) || []).map(repo => [repo.full.toLowerCase(), repo.full]));
+      for (const [low, full] of picked) if (!names.has(low)) names.set(low, full);
+      return [...names.values()].sort((a, b) => a.localeCompare(b));
+    };
+    const drawRepos = () => {
+      const want = repoFind.value.trim().toLowerCase();
+      const names = repoNames().filter(full => !want || full.toLowerCase().includes(want));
+      fill(repoList, names.length ? names.map(full => {
+        const on = picked.has(full.toLowerCase());
+        return h('button', { type: 'button', class: `settings-repo${on ? ' on' : ''}`, role: 'option', 'aria-selected': String(on), onclick: () => {
+          if (on) picked.delete(full.toLowerCase());
+          else picked.set(full.toLowerCase(), full);
+          node.dirty = true;
+          drawRepos();
+          mark();
+        } }, h('span', { class: 'settings-repo-tick', 'aria-hidden': 'true' }, on ? '\u2713' : ''), h('span', { class: 'settings-repo-name' }, full));
+      }) : h('p', { class: 'muted' }, want ? 'No repository matches.' : 'No repositories are loaded yet. Sign in and pick an organization first.'));
+    };
+    const outside = event => {
+      if (!repoPick.contains(event.target)) repoShow(false);
+    };
+    const repoShow = open => {
+      repoPanel.hidden = !open;
+      repoButton.setAttribute('aria-expanded', String(open));
+      document.removeEventListener('pointerdown', outside, true);
+      if (!open) return;
+      repoFind.value = '';
+      drawRepos();
+      document.addEventListener('pointerdown', outside, true);
+      repoFind.focus();
+    };
+    repoButton.addEventListener('click', () => repoShow(repoPanel.hidden));
+    repoPick.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || repoPanel.hidden) return;
+      event.stopPropagation();
+      repoShow(false);
+      repoButton.focus();
+    });
+    for (const kind of ['input', 'change']) repoFind.addEventListener(kind, event => {
+      event.stopPropagation();
+      drawRepos();
+    });
+    const repos = h('fieldset', { class: 'settings-triggers settings-repos' },
+      h('legend', null, 'For'),
+      h('div', { class: 'settings-repo-row' },
+        h('label', { class: 'check settings-switch', title: 'Off: this notification is sent for every repository. On: only for the repositories you choose.' }, limit, limitText),
+        repoPick
+      ),
+      h('p', { class: 'muted settings-repo-note' }, 'With selected repositories, this notification is sent only when the event happens in one of them. Log on is not about a repository, so it is still sent.')
+    );
+
     const fields = kind.fields.map(field => {
       const wide = field.wide ? ' wide' : '';
       const text = [field.label, field.hint && h('span', { class: 'settings-hint' }, ` (${field.hint})`)];
@@ -381,8 +441,11 @@
       return h('label', { class: `settings-field${wide}` }, text, controls[field.key]);
     });
 
+    const tested = h('p', { class: 'settings-tested', role: 'status', hidden: true });
     const body = h('div', { class: 'settings-node-body' },
+      tested,
       triggers,
+      repos,
       fields.length ? h('div', { class: 'settings-fields' }, fields) : null,
       kind.note ? h('p', { class: 'muted' }, kind.note) : null
     );
@@ -403,7 +466,13 @@
     const mark = () => {
       const ticked = TRIGGERS.filter(([key]) => boxes[key].checked).map(([, label]) => label);
       title.textContent = name.value.trim() || 'No name';
-      summary.textContent = ticked.length ? ticked.join(', ') : 'Nothing ticked';
+      const scope = limit.checked ? `${picked.size} ${picked.size === 1 ? 'repository' : 'repositories'}` : '';
+      summary.textContent = (ticked.length ? ticked.join(', ') : 'Nothing ticked') + (scope ? `. Only ${scope}` : '');
+      limitText.textContent = limit.checked ? 'Selected repositories' : 'All repositories';
+      repoPick.hidden = !limit.checked;
+      if (!limit.checked && !repoPanel.hidden) repoShow(false);
+      repoButton.textContent = picked.size ? `${scope} selected` : 'Choose repositories';
+      repoButton.title = [...picked.values()].sort((a, b) => a.localeCompare(b)).join('\n');
       brief.hidden = node.open;
       nameLabel.hidden = !node.open;
       body.hidden = !node.open;
@@ -427,6 +496,10 @@
       name.value = saved.name || '';
       enabled.checked = saved.enabled !== false;
       for (const [key] of TRIGGERS) boxes[key].checked = !!(saved.triggers && saved.triggers[key]);
+      picked.clear();
+      limit.checked = Array.isArray(saved.repos);
+      for (const full of limit.checked ? saved.repos : []) picked.set(String(full).toLowerCase(), String(full));
+      if (!repoPanel.hidden) repoShow(false);
       for (const field of kind.fields) {
         if (field.kind === 'secret' || field.kind === 'extra') {
           controls[field.key].value = '';
@@ -445,6 +518,11 @@
       if (node.id) out.id = node.id;
       else delete out.id;
       for (const [key] of TRIGGERS) out.triggers[key] = boxes[key].checked;
+      delete out.repos;
+      if (limit.checked) {
+        if (!picked.size) throw new Error('Choose at least one repository, or switch back to All repositories.');
+        out.repos = [...picked.values()].sort((a, b) => a.localeCompare(b));
+      }
       const request = { dest: out };
       for (const field of kind.fields) {
         const control = controls[field.key];
@@ -502,8 +580,21 @@
     }));
     testButton.addEventListener('click', () => act(testButton, async () => {
       if (node.dirty || !node.id) await save();
-      await api('notifyTest', { id: node.id });
-      toast('Test sent.');
+      tested.className = 'settings-tested muted';
+      tested.textContent = 'Sending the test';
+      tested.hidden = false;
+      node.open = true;
+      const time = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      try {
+        const result = await api('notifyTest', { id: node.id });
+        tested.className = 'settings-tested good';
+        tested.textContent = `Test sent at ${time()}. ${(result && result.answer) || ''}`.trim();
+        toast('Test sent.');
+      } catch (error) {
+        tested.className = 'settings-tested bad';
+        tested.textContent = `Test failed at ${time()}. ${error.message}`;
+        throw error;
+      }
     }));
     deleteButton.addEventListener('click', () => guard(deleteButton, async () => {
       const label = name.value.trim() || kind.label;
