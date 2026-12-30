@@ -1126,7 +1126,7 @@ async function startBuilder(repo, branch, isWindow, file) {
   const b = { repo: repo || '', branch: branch || '', owner: repo ? repo.split('/')[0] : '', root, panel, isWindow, doc, editing: file || '', opened: false, info: null, files: [], secrets: [], variables: [], notes: [], touched: false, fileTouched: !!file, showFile: false, loading: false, error: '', results: null };
   builders.push(b);
   builderTasks(b);
-  panel.addEventListener('input', () => builderSyncPaths(b));
+  panel.addEventListener('input', event => { if (event.target.tagName !== 'SELECT') builderSyncPaths(b); });
   panel.addEventListener('change', () => builderSyncPaths(b));
   for (let attempt = 0; attempt < 80 && !app.repos; attempt++) await sleep(250);
   if (!b.repo) builderSuggest(b);

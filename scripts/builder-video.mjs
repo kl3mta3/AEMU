@@ -183,7 +183,37 @@ async function write(page, target, text) {
 async function pick(page, target, value) {
   await go(page, target);
   await page.evaluate(() => window.demoTap());
-  await target.selectOption(value);
+  const box = await target.boundingBox();
+  const wanted = await target.evaluate((node, given) => {
+    const at = [...node.options].findIndex(option => option.value === given || option.textContent.startsWith(given));
+    if (at < 0) throw new Error(`The list has no choice named ${given}.`);
+    return at;
+  }, value);
+  const spot = await target.evaluate((node, [area, zoom, chosen]) => {
+    const list = document.createElement('div');
+    list.id = 'demo-list';
+    const tall = node.options.length * 30 + 8;
+    const below = (area.y + area.height) / zoom + 3;
+    const top = below + tall > window.innerHeight / zoom - 10 ? area.y / zoom - tall - 3 : below;
+    list.style.cssText = `position:fixed;z-index:99996;left:${area.x / zoom}px;top:${top}px;width:${area.width / zoom}px;padding:4px 0;box-sizing:border-box;background:#10131a;border:1px solid #4f8cff;border-radius:6px;box-shadow:0 10px 30px rgba(0,0,0,0.6);color:#e6e9ef;font:14px/30px "Segoe UI",system-ui,sans-serif;`;
+    [...node.options].forEach((option, at) => {
+      const row = document.createElement('div');
+      row.textContent = option.textContent;
+      row.style.cssText = `height:30px;padding:0 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;${at === node.selectedIndex ? 'background:#20304f;' : ''}`;
+      list.append(row);
+    });
+    document.documentElement.append(list);
+    return { x: area.x / zoom + 60, y: top + 4 + chosen * 30 + 15 };
+  }, [box, ZOOM, wanted]);
+  await hold(1500);
+  await page.evaluate(([x, y, ms]) => window.demoGo(x, y, ms), [spot.x, spot.y, 450 / pace]);
+  await page.evaluate(at => {
+    [...document.getElementById('demo-list').children].forEach((row, index) => { row.style.background = index === at ? '#2f5fc4' : ''; });
+    window.demoTap();
+  }, wanted);
+  await hold(350);
+  await page.evaluate(() => document.getElementById('demo-list').remove());
+  await target.selectOption({ index: wanted });
   await hold(450);
 }
 
@@ -234,8 +264,8 @@ async function perform(page, full) {
   await tap(page, builder.getByLabel('On a timer').first());
 
   await caption(page, 'And where it runs: Linux, Windows, a Mac or your own machine.');
-  await go(page, builder.getByLabel('Machine').first());
-  await hold(1600);
+  await pick(page, builder.getByLabel('Machine').first(), 'windows-latest');
+  await hold(900);
 
   await caption(page, 'Each step is a node. Open one to change it, drag it to move it.');
   await go(page, node(0));
@@ -277,15 +307,22 @@ async function perform(page, full) {
   }
   await tap(page, picker.locator('button', { hasText: 'Close' }));
 
-  await caption(page, 'Search finds a step by what it does. This one saves the build.');
+  await caption(page, 'Search finds a step by what it does. This one builds a desktop app.');
+  await step('tauri', 'Build a Tauri app');
+  await hold(900);
+
+  await caption(page, 'Save a build keeps the files so you can download them.');
   await step('save a build', 'Save a build');
-  await go(page, node(await builder.locator('.node').count() - 1).locator('textarea'));
-  const filled = await node(await builder.locator('.node').count() - 1).locator('textarea').inputValue();
-  if (filled.trim()) await caption(page, 'It fills in where the steps before it put the files.', 2800);
-  else {
-    await caption(page, 'Say which files to keep.');
-    await write(page, node(await builder.locator('.node').count() - 1).locator('textarea'), 'dist');
-  }
+  const save = node(await builder.locator('.node').count() - 1);
+  await go(page, save.locator('textarea'));
+  await caption(page, 'It already knows where the build above puts its files.', 3000);
+  await caption(page, 'Want a different build? Every build step above is in the list.');
+  await pick(page, save.getByLabel('Which build'), '3.');
+  const chosen = await save.getByLabel('Which build').evaluate(node => node.selectedOptions[0].textContent);
+  if (!chosen.startsWith('3.')) throw new Error(`Which build shows "${chosen}" after picking step 3.`);
+  await hold(1500);
+  await pick(page, save.getByLabel('Which build'), 'near');
+  await hold(700);
 
   await caption(page, 'Add a message for the team, sent even if the build fails.');
   await step('webhook', 'Call a webhook');
@@ -294,6 +331,12 @@ async function perform(page, full) {
   await caption(page, 'Its address stays in a secret, never in the file.');
   await go(page, hook.getByLabel('Secret that holds the address').first());
   await hold(2200);
+
+  await caption(page, 'Insert a value adds things like the branch or a link to the run.');
+  await tap(page, hook.getByRole('button', { name: 'Insert a value' }));
+  await hold(900);
+  await tap(page, page.locator('#menu button', { hasText: 'Branch or tag' }));
+  await hold(1200);
 
   await caption(page, 'A switch turns a step off without removing it.');
   await tap(page, hook.locator('.node-on input'));
