@@ -289,7 +289,9 @@ async function refreshState() {
     app.repo = null;
     renderSignin();
     const waiting = app.state.login && !app.state.login.error;
-    if (waiting || app.state.pending) {
+    if (app.state.retrying && !waiting && !app.state.pending) {
+      app.loginTimer = setTimeout(() => refreshState().catch(() => {}), 3000);
+    } else if (waiting || app.state.pending) {
       app.loginTimer = setTimeout(async () => {
         if (waiting) await api('devicePoll').catch(() => {});
         refreshState().catch(() => {});
@@ -319,7 +321,12 @@ function renderSignin() {
   const web = !!app.state.web && !waiting;
   $('signin-code').hidden = !waiting;
   $('web-wait').hidden = !web;
-  $('signin-form').hidden = !!waiting || web;
+  const hold = !!app.state.retrying && !waiting && !app.state.pending;
+  $('signin-hold').hidden = !hold;
+  const gone = app.state.signedOut;
+  $('signin-why').hidden = hold || !!waiting || web || !(gone && gone.at);
+  if (gone && gone.at) $('signin-why').textContent = `You were signed out on ${new Date(gone.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. ${gone.why}`;
+  $('signin-form').hidden = !!waiting || web || hold;
   if (waiting) {
     $('user-code').textContent = login.userCode;
     $('verify-link').href = login.verifyUrl;
@@ -2753,6 +2760,7 @@ async function loginWeb() {
 
 $('login-main').addEventListener('click', event => guard(event.target, loginWeb));
 $('web-again').addEventListener('click', () => app.webUrl ? openExternal(app.webUrl) : guard(null, loginWeb));
+$('hold-again').addEventListener('click', event => guard(event.target, async () => { await api('logout'); await refreshState(); }));
 $('web-cancel').addEventListener('click', event => guard(event.target, async () => { await api('logout'); await refreshState(); }));
 $('web-code').addEventListener('click', () => $('login-code').click());
 $('login-code').addEventListener('click', event =>

@@ -21,6 +21,11 @@
 
 <section id="signin" class="card" hidden>
   <h2>Sign in to GitHub</h2>
+  <div id="signin-hold" hidden>
+    <p>GitHub cannot be reached right now. You are still signed in, and AEMU carries on by itself as soon as GitHub answers.</p>
+    <button id="hold-again" class="quiet">Sign in again instead</button>
+  </div>
+  <p id="signin-why" class="muted" hidden></p>
   <div id="signin-code" hidden>
     <p id="code-note">Enter this code on GitHub to finish signing in:</p>
     <div class="code" id="user-code"></div>
