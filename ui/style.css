@@ -336,3 +336,11 @@ dialog#live-add.wide[open] { display: flex; flex-direction: column; gap: 10px; }
 .step-time { flex: none; }
 .step-log { max-height: 420px; margin: 4px 0 8px 26px; flex: none; }
 .step-note { margin: 4px 0 8px 26px; }
+#pc-repos-label { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 13px; }
+#pc-repos { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; text-align: left; }
+#pc-repos::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 3px 0; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+.pc-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-marks { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.pc-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.pc-arrow { font-size: 12px; padding: 1px 6px; border-radius: 9px; background: #2a3142; color: var(--text); }
+#menu.owners button.pc { display: flex; align-items: center; gap: 10px; }

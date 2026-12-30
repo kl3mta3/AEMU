@@ -108,9 +108,72 @@ There are three ways:
 - **Use the form:** choose **New action from a template** in the Action dropdown. Give it a name, choose a machine, and type the commands to run. Tick **Save a folder as a build** if the commands produce files you want to download.
 - **Type the code:** choose **New action from code** and write the action yourself.
 
+## Create an action
+
+**Create action**, under the Action list on Sessions, opens the action builder in its own window. You build an action from steps, the same way a Scheduled Task is built from events, and AEMU writes the action file and adds it to the repository. **Edit action**, beside it, opens the action chosen in the list in the same builder.
+
+**Starting out**
+
+- **Organization, Repository and Branch** at the top start on what you had chosen in the main window. Change them to make the action for another repository.
+- AEMU looks at the repository and fills in what it can: the kind of project, the language version if the repository names one, the package manager, and a first set of steps (get the code, set up the language, install, build and test). Change or remove any of it.
+
+**When it runs**
+
+By hand (with options you define: text, a tick box or a choice), on push (to branches you name, and only when chosen folders change), when a tag is pushed, on pull request, on a timer, when a release is published, when another action finishes, or when another action calls it.
+
+**Steps**
+
+Click **+** to open the list of steps, grouped and searchable:
+
+- **Code and setup:** Get the code; Set up a language (Node.js, Python, Java, .NET, Go, Rust, Flutter, Ruby, PHP); Keep folders between runs; Set up Android; Choose the Xcode version; Set up Docker.
+- **Build and test:** Run commands (typed, or a script file in the repository); Build an Android app; Build an iPhone or Mac app; Build a Tauri app; Build an Electron app; Build a Unity project; Build a Docker image; Show test results on the run; Send coverage to Codecov.
+- **Builds and releases:** Save a build; Fetch a build from an earlier job; Make a release; Add files to a release; Create a tag.
+- **Publish and deploy:** Sign in to a container registry; npm; PyPI; NuGet; crates.io; GitHub Pages; TestFlight; Google Play; Copy files to a server; Run commands on a server; FTP; Amazon S3; Azure App Service; Google Cloud Storage; Cloudflare Pages; Vercel; Netlify.
+- **Signing:** Sign a Windows program; Sign a Mac app (and have Apple check it); Sign an Android app.
+- **Tell people:** Call a webhook (plain, Slack, Discord, Teams, or a deploy webhook such as Coolify's); Send an email; Comment on the pull request; Write on the run's summary; Start a Scheduled Task in AEMU.
+- **Security and checks:** Scan the code with CodeQL; Check new dependencies; Look for leaked secrets.
+- **Flow:** Start another action.
+- **AEMU's own:** Run commands on an Android emulator; Start an iPhone simulator. To add AEMU's live view to an action, commit it and then tick an option under **AEMU options** on Sessions.
+- **Anything else:** Use an action from GitHub by name; Custom step, written as plain YAML.
+
+Each step has a switch to turn it off without removing it. **Run this step** can be: only if the steps before it worked, always, only after a failure, only on one branch, only if an option is ticked, or your own condition. **If it fails** can stop the action or carry on. Drag steps to reorder them. A step that needs a secret lets you pick one the repository has, or name a new one.
+
+AEMU works out the permissions the action needs from its steps, such as writing to the repository for a release.
+
+**Jobs**
+
+An action starts with one job. **Add another job** adds more; each runs on its own machine. For each job you choose:
+
+- The machine: Linux, Windows, Mac, or a self-hosted runner with labels.
+- Which other jobs it waits for.
+- Under **Several versions at once, and approval**: lists of values to run the job once for each (use one in a step as `${{ matrix.name }}`; **Run on several machines** adds a list of machines), and an environment whose reviewers must approve the job first.
+
+**Secrets and settings every step can use** hands a secret, a variable or a fixed value to every step.
+
+**Other repositories that get the same action**
+
+**+ Copy to other repositories** opens a box with Organization, Repository and Branch. Pick one and press **Add**; it is listed, and the three lists clear for the next. The action is written to every repository in the list when you save. The list is kept inside the action, so editing it later from any of those repositories updates every copy.
+
+**Saving**
+
+- AEMU checks the file first and refuses one that is not valid, naming the line.
+- If the action uses secrets that some of the repositories do not have, AEMU lists each secret with the repositories missing it. Type a value and AEMU sets it on each of those; leave one empty to skip it. GitHub never shows a secret's value again, so it cannot be copied from a repository that already has it.
+- Every repository is tried, and **What happened** lists each one: added or updated, which secrets were set, or why it was refused.
+- GitHub only lets you start an action by hand once its file is on the default branch.
+
+**Editing an action**
+
+- An action made in the builder opens with its steps as you left them. The file carries comment lines that start with `# aemu:`, which record them; GitHub ignores those lines.
+- A step someone changed by hand in the file opens as a **Custom step** marked **Changed by hand**, shown as written, so nothing is lost. If something outside the steps was changed by hand, AEMU says so before you save over it.
+- An action that was not made in the builder can be opened too. AEMU shows what it recognises as steps and keeps everything else as written, in Custom steps and in boxes of other settings. Comments in such a file are lost when you save it from the builder.
+
+**Show the action file AEMU will write** shows the YAML at any time.
+
+**New action from a template** and **New action from code** in the Action list are still there.
+
 ## The Repo tab
 
-The Repo tab works like GitHub Desktop. It needs a copy of the repository on your PC.
+The Repo tab works like GitHub Desktop. It needs a copy of the repository on your PC. **On this PC**, under the three menus, lists every repository AEMU knows is on this PC, whichever organization it belongs to. A blue dot means it has changes you have not committed, an up arrow with a number means commits to push, and a down arrow means commits to pull. Choosing one switches the Organization and Repository at the top to match. If you pick a repository at the top that is not on this PC, the list goes back to **Choose a repository on this PC** until you clone it or say where it is. AEMU asks GitHub what is new for those repositories when you open the Repo tab and every five minutes while it is open; **Check GitHub for changes** at the bottom of the list does it at once. Nothing is pulled until you pull.
 
 ### Get a repository onto your PC
 

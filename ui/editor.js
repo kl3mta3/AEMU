@@ -820,7 +820,7 @@ if (window.__TAURI__ && window.__TAURI__.event) {
   });
 }
 
-if (windowMode && windowMode !== 'monitor') {
+if (windowMode && windowMode !== 'monitor' && windowMode !== 'builder') {
   document.body.classList.add('window-mode');
   const query = new URLSearchParams(location.search);
   (async () => {

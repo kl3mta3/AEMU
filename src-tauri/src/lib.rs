@@ -46,10 +46,12 @@ async fn open_window(app: tauri::AppHandle, kind: String, id: String, repo: Stri
         use tauri::Manager;
         let plain = |text: &str| text.chars().all(|c| c.is_ascii_alphanumeric());
         let runner = runner.unwrap_or_default();
-        if !["task", "saved", "monitor"].contains(&kind.as_str()) || !plain(&id) || !plain(&runner) || (kind == "monitor" && id.is_empty()) {
+        let file = |text: &str| text.len() <= 120 && text.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+        let id_fine = if kind == "builder" { file(&id) } else { plain(&id) };
+        if !["task", "saved", "monitor", "builder"].contains(&kind.as_str()) || !id_fine || !plain(&runner) || (kind == "monitor" && id.is_empty()) {
             return Err("That window cannot be opened".into());
         }
-        let label = format!("{kind}-{}", if id.is_empty() { "new" } else { id.as_str() });
+        let label = format!("{kind}-{}", if id.is_empty() { "new".to_string() } else { id.replace('.', "_") });
         if let Some(open) = app.get_webview_window(&label) {
             let _ = open.unminimize();
             let _ = open.set_focus();
@@ -63,6 +65,7 @@ async fn open_window(app: tauri::AppHandle, kind: String, id: String, repo: Stri
         let (title, width, height) = match kind.as_str() {
             "task" => ("AEMU: Scheduled Task", 620.0, 780.0),
             "monitor" => ("AEMU: Runner Monitor", 760.0, 820.0),
+            "builder" => ("AEMU: Action Builder", 780.0, 860.0),
             _ => ("AEMU: Saved Event", 560.0, 640.0),
         };
         tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::App(page.into()))
@@ -150,7 +153,8 @@ pub fn run() {
         return;
     }
 
-    let core = Arc::new(Core::new(Store::desktop(), false));
+    let trial = cfg!(debug_assertions) && std::env::args().any(|arg| arg == "--trial");
+    let core = Arc::new(if trial { Core::new(Store::memory(), true) } else { Core::new(Store::desktop(), false) });
     core.attach();
     let managed = core.clone();
     tauri::Builder::default()

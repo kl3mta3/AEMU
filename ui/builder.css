@@ -1,0 +1,52 @@
+#action-buttons { gap: 8px; margin: 8px 0 4px; flex-wrap: nowrap; }
+#action-buttons button { flex: 1 1 0; min-width: 0; }
+.panel.builder { width: min(780px, 100%); }
+.builder-place { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.builder-place > label { min-width: 0; }
+.builder fieldset.when { margin: 12px 0; }
+.builder-sub { margin: 2px 0 10px 26px; padding-left: 12px; border-left: 2px solid var(--line); }
+.builder-sub > button, .builder fieldset.when > button { margin-top: 6px; }
+.builder-input { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; margin: 6px 0; }
+.builder fieldset.when > .builder-input { grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.3fr) auto; }
+.builder-input input, .builder-input select { width: 100%; margin: 0; }
+.builder-input .check { margin: 0; white-space: nowrap; }
+.builder-pairs { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.builder-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; align-items: center; }
+.builder-pair input { width: 100%; margin: 0; }
+.builder-fills { gap: 6px; margin: 2px 0 8px; }
+.builder-common { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.builder-file { max-height: 360px; overflow: auto; margin: 8px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #0e1014; font: 12.5px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre; }
+.builder .node-body textarea { width: 100%; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px; }
+.builder-job { margin: 12px 0; }
+.builder-job:not(.single) { border: 1px solid #3a4252; border-radius: 10px; background: #151922; }
+.builder-job-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.builder-job-head input { flex: 1; min-width: 0; margin: 0; }
+.builder-job-body { padding: 4px 12px 12px; border-top: 1px solid var(--line); }
+.builder-needs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 8px 0; }
+.builder-needs .check { margin: 0; }
+.builder-more { margin: 10px 0; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; }
+.builder-more summary { cursor: pointer; color: var(--muted); }
+.builder-more .builder-pair { margin: 6px 0; }
+.builder-picker { z-index: 18; }
+.builder-pick-panel { width: min(760px, 100%); }
+.builder-pick-panel > input { width: 100%; margin-bottom: 6px; }
+.builder-picks { max-height: 62vh; overflow: auto; }
+.builder-pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.builder-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 9px 11px; white-space: normal; }
+.builder-pick span { font-size: 12px; font-weight: normal; }
+.builder-copy-panel { width: min(680px, 100%); }
+.builder-copies { list-style: none; margin: 8px 0; padding: 0; max-height: 150px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.builder-copies li { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.builder-copies li:last-child { border-bottom: 0; }
+.builder-copies li button { margin-left: auto; }
+.builder-secret { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 4px 12px; align-items: center; margin: 10px 0; }
+.builder-secret span { grid-column: 1 / -1; font-size: 12px; }
+.builder-secret strong { overflow-wrap: anywhere; }
+.builder-secret input { width: 100%; margin: 0; }
+.builder-results { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.builder-results h3 { margin-top: 0; }
+.builder-results ul { margin: 0; padding-left: 18px; }
+.builder-results li { overflow-wrap: anywhere; margin: 4px 0; }
+.builder-results li.good strong { color: var(--good); }
+.builder-results li.bad strong { color: var(--bad); }
+.builder .note ul { margin: 0; padding-left: 18px; }

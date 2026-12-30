@@ -1080,6 +1080,7 @@ function inputField(input) {
 function renderInputs() {
   const info = app.info;
   const choice = $('workflow').value;
+  if ($('edit-action')) $('edit-action').disabled = !app.repo || !/\.ya?ml$/i.test(choice) || choice.includes('::') || choice === (app.state ? app.state.sessionWorkflow : '');
   const session = app.state ? app.state.sessionWorkflow : '';
   const isSession = choice === session;
   const isNew = choice === NEW_TEMPLATE || choice === NEW_CODE;
@@ -2088,7 +2089,94 @@ function setTab(tab) {
   renderInputs();
 }
 
+function pcKnown() {
+  return (app.pcRepos || [])
+    .map(item => ({ ...item, found: (app.repos || []).find(repo => repo.full.toLowerCase() === item.repo) }))
+    .filter(item => item.found)
+    .sort((a, b) => a.found.full.localeCompare(b.found.full));
+}
+
+function pcMarks(item) {
+  return h('span', { class: 'pc-marks' },
+    item.changes ? h('span', { class: 'pc-dot', title: `${item.changes} changed ${item.changes === 1 ? 'file' : 'files'} not committed`, 'aria-label': 'Has changes' }) : null,
+    item.ahead ? h('span', { class: 'pc-arrow', title: `${item.ahead} to push` }, `\u2191${item.ahead}`) : null,
+    item.behind ? h('span', { class: 'pc-arrow', title: `${item.behind} to pull` }, `\u2193${item.behind}`) : null
+  );
+}
+
+function pcSync() {
+  const button = $('pc-repos');
+  if (!button) return;
+  const known = pcKnown();
+  const current = known.find(item => item.found.full === app.repo);
+  fill(button,
+    h('span', { class: 'pc-name' }, current ? current.found.full : !app.pcRepos ? 'Looking on this PC' : known.length ? 'Choose a repository on this PC' : 'No repositories on this PC yet'),
+    current ? pcMarks(current) : null
+  );
+  button.disabled = !known.length;
+  if (!$('menu').hidden && $('menu').dataset.name === 'pc') pcOpen(true);
+}
+
+async function loadPcRepos(refresh) {
+  if (!app.state || !app.state.signedIn) return;
+  if (refresh) {
+    if (app.pcBusy) return;
+    app.pcBusy = true;
+    app.pcFetched = Date.now();
+  }
+  try {
+    app.pcRepos = await api('gitLocal', { refresh: !!refresh });
+  } catch (error) {
+    app.pcRepos = app.pcRepos || [];
+  } finally {
+    if (refresh) app.pcBusy = false;
+  }
+  pcSync();
+}
+
+async function pcPick(found) {
+  if (app.all) leaveAll();
+  if ($('owner-filter').value !== found.owner) {
+    $('owner-filter').value = found.owner;
+    ownerSync();
+    loadMinutes();
+  }
+  app.repo = found.full;
+  renderRepos();
+  await selectRepo(found.full);
+  remember();
+}
+
+function pcOpen(keep) {
+  const menu = $('menu');
+  const button = $('pc-repos');
+  if (!keep && !menu.hidden && menu.dataset.name === 'pc') return closeMenu();
+  closeMenu();
+  const rows = pcKnown().map(item => h('button', {
+    role: 'menuitem',
+    class: item.found.full === app.repo ? 'selected pc' : 'pc',
+    title: item.path,
+    onclick: () => { closeMenu(); pcPick(item.found).catch(error => toast(error.message, true)); }
+  }, h('span', { class: 'pc-name' }, item.found.full), pcMarks(item)));
+  const again = h('button', {
+    role: 'menuitem',
+    class: 'toggle',
+    disabled: !!app.pcBusy,
+    title: 'Asks GitHub what is new for every repository in this list, so the arrows are right. Nothing is pulled.',
+    onclick: event => { event.stopPropagation(); loadPcRepos(true); pcOpen(true); }
+  }, app.pcBusy ? 'Checking GitHub' : 'Check GitHub for changes');
+  menu.dataset.name = 'pc';
+  menu.classList.add('owners');
+  fill(menu, rows, h('hr'), again);
+  menu.hidden = false;
+  const box = button.getBoundingClientRect();
+  menu.style.minWidth = `${box.width}px`;
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(box.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
+}
+
 async function loadLocal() {
+  loadPcRepos(app.tab === 'repo' && Date.now() - (app.pcFetched || 0) > 5 * 60 * 1000);
   const full = app.repo;
   if (!full) {
     app.local = null;
@@ -2113,6 +2201,7 @@ async function loadLocal() {
 }
 
 function renderRepo() {
+  pcSync();
   const local = localCopy();
   $('repo-empty').hidden = !!local;
   $('repo-body').hidden = !local;
@@ -2747,6 +2836,24 @@ $('repo-select').addEventListener('change', event => {
   remember();
   repoSync();
 });
+function builderAdded(repo, file) {
+  if (app.repo !== repo) return;
+  app.select = file;
+  app.specs.clear();
+  reloadRepo().catch(() => {});
+}
+
+if ($('create-action')) $('create-action').addEventListener('click', () => openBuilder());
+if ($('edit-action')) $('edit-action').addEventListener('click', () => openBuilder($('workflow').value));
+if (window.__TAURI__ && window.__TAURI__.event && !new URLSearchParams(location.search).get('window')) {
+  window.__TAURI__.event.listen('aemu-changed', event => {
+    if (event.payload !== 'workflow' || !app.repo) return;
+    app.specs.clear();
+    reloadRepo().catch(() => {});
+    if (app.all) loadFlowsAll().catch(() => {});
+  });
+}
+if ($('pc-repos')) $('pc-repos').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); pcOpen(); });
 if ($('repo-button')) $('repo-button').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); repoOpen(); });
 $('reload-repos').addEventListener('click', event => guard(event.target, async () => { clearRepo(); await loadRepos(); }));
 $('org-connect').addEventListener('click', () => {
@@ -2844,6 +2951,7 @@ setInterval(() => {
     if (ticks % 15 === 0) loadRunsAll().catch(() => {});
     else if (busy.size) loadRunsAll([...busy]).catch(() => {});
   } else if (active || Date.now() < app.watchUntil || ticks % 8 === 0) loadRuns().catch(() => {});
+  if (app.tab === 'repo' && Date.now() - (app.pcFetched || 0) > 5 * 60 * 1000) loadPcRepos(true);
   if (ticks % 40 === 0) loadMinutes();
   if (ticks % 450 === 0) loadPrices();
 }, 8000);
