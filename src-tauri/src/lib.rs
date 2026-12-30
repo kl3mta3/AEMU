@@ -7,6 +7,7 @@ mod notify;
 mod remote;
 mod schedule;
 mod server;
+mod update;
 
 use crate::core::{Core, Fail, Store};
 use serde_json::Value;
@@ -154,6 +155,7 @@ pub fn run() {
     let managed = core.clone();
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(managed)
         .setup(move |app| {
             let listener = server::bind(&core)?;
@@ -191,7 +193,7 @@ pub fn run() {
             #[cfg(not(desktop))]
             let _ = (window, event);
         })
-        .invoke_handler(tauri::generate_handler![api, tray, open_window, changed])
+        .invoke_handler(tauri::generate_handler![api, tray, open_window, changed, update::update_check, update::update_install])
         .run(tauri::generate_context!())
         .expect("error while running AEMU");
 }

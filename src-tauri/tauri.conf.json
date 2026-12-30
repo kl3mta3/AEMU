@@ -40,5 +40,13 @@
         "installerIcon": "icons/icon.ico"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg2QjJFQURGRDhBNzFBQzcKUldUSEdxZlkzK3F5aGxFNkpWdFJ4R0t2VjlvdDlDYSt5RUxWam1tcTMvQ2ZyMVdPNGM4Wmx4QjIK",
+      "endpoints": [
+        "https://github.com/kl3mta3/AEMU/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

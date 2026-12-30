@@ -152,6 +152,58 @@ function toast(message, bad) {
   app.toastTimer = setTimeout(() => (box.hidden = true), bad ? 8000 : 4000);
 }
 
+const UPDATE_WHY = {
+  portable: 'This is the no-install copy of AEMU, so it cannot replace itself.',
+  msi: 'This copy was installed with the MSI, so it cannot replace itself.',
+  package: 'This copy was installed from a package, so it cannot replace itself.',
+  test: 'This is a test copy, so it cannot replace itself.'
+};
+const updater = { state: null, busy: false };
+
+function updatePrefs() {
+  return { auto: localStorage.getItem('aemu-update-auto') !== 'off', pre: localStorage.getItem('aemu-update-pre') === 'on' };
+}
+
+async function updateOffer(state) {
+  if (updater.busy || !state || !state.found || !$('ask') || $('ask').open) return;
+  const version = state.found.version;
+  if (!state.can) {
+    if (await ask(`AEMU ${version} is available. You have ${state.current}. ${UPDATE_WHY[state.kind] || 'This copy cannot replace itself.'} Download the new version from GitHub.`, 'Open the download page')) openExternal(state.found.page);
+    return;
+  }
+  if (!(await ask(`AEMU ${version} is ready. You have ${state.current}. Updating closes AEMU for a moment and opens it again. A Scheduled Task or session watch that is running now will be interrupted.`, 'Update and restart'))) return;
+  updater.busy = true;
+  toast(`Downloading AEMU ${version}. It will restart when it is ready.`);
+  try {
+    await tauri.invoke('update_install', { pre: updatePrefs().pre });
+  } catch (error) {
+    toast(typeof error === 'string' ? error : error.message || 'The update could not be installed.', true);
+  } finally {
+    updater.busy = false;
+  }
+}
+
+async function updateCheck(offer) {
+  if (!tauri) return null;
+  try {
+    updater.state = await tauri.invoke('update_check', { pre: updatePrefs().pre });
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : error.message || 'The check for updates failed.');
+  }
+  updater.checked = Date.now();
+  window.dispatchEvent(new CustomEvent('aemu-update-checked'));
+  if (offer) await updateOffer(updater.state);
+  return updater.state;
+}
+
+if (tauri && !new URLSearchParams(location.search).get('window')) {
+  const daily = () => {
+    if (updatePrefs().auto) updateCheck(true).catch(() => {});
+  };
+  setTimeout(daily, 20000);
+  setInterval(daily, 24 * 60 * 60 * 1000);
+}
+
 function ask(message, yes, extra) {
   const dialog = $('ask');
   const input = $('ask-input');
@@ -381,6 +433,143 @@ function ownerOpen(keep) {
   menu.style.top = `${Math.max(8, Math.min(box.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
 }
 
+function repoHidden() {
+  try {
+    const all = JSON.parse(localStorage.getItem('aemu-hidden-repos') || '{}');
+    const mine = all[app.state.user.login];
+    return Array.isArray(mine) ? mine : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function repoHide(full, hide) {
+  let all = {};
+  try {
+    all = JSON.parse(localStorage.getItem('aemu-hidden-repos') || '{}') || {};
+  } catch (error) {}
+  const mine = repoHidden().filter(name => name !== full);
+  if (hide) mine.push(full);
+  all[app.state.user.login] = mine;
+  localStorage.setItem('aemu-hidden-repos', JSON.stringify(all));
+}
+
+const ALL_REPOS = '@all';
+
+function repoStarred() {
+  try {
+    const all = JSON.parse(localStorage.getItem('aemu-starred-repos') || '{}');
+    const mine = all[app.state.user.login];
+    return Array.isArray(mine) ? mine : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function repoStar(full, star) {
+  let all = {};
+  try {
+    all = JSON.parse(localStorage.getItem('aemu-starred-repos') || '{}') || {};
+  } catch (error) {}
+  const mine = repoStarred().filter(name => name !== full);
+  if (star) mine.push(full);
+  all[app.state.user.login] = mine;
+  localStorage.setItem('aemu-starred-repos', JSON.stringify(all));
+}
+
+function allRepos() {
+  const owner = $('owner-filter').value;
+  const hidden = repoHidden();
+  return (app.repos || []).filter(repo => repo.owner === owner && !hidden.includes(repo.full)).map(repo => repo.full);
+}
+
+function repoSync() {
+  const button = $('repo-button');
+  if (!button) return;
+  const select = $('repo-select');
+  const chosen = select.options[select.selectedIndex];
+  fill(button, h('span', {}, chosen ? chosen.textContent : ''));
+  button.hidden = false;
+  button.disabled = select.disabled || ![...select.options].some(option => option.value);
+  select.classList.add('swapped');
+}
+
+function repoPick(full) {
+  const select = $('repo-select');
+  if (select.value === full) return repoSync();
+  select.value = full;
+  select.dispatchEvent(new Event('change'));
+  repoSync();
+}
+
+function repoOpen(keep) {
+  const menu = $('menu');
+  const button = $('repo-button');
+  if (!keep && !menu.hidden && menu.dataset.name === 'repos') return closeMenu();
+  closeMenu();
+  const select = $('repo-select');
+  const hidden = repoHidden();
+  const starred = repoStarred();
+  const every = [...select.options].find(option => option.value === ALL_REPOS);
+  const names = [...select.options].filter(option => option.value && option.value !== ALL_REPOS);
+  names.sort((a, b) => Number(starred.includes(b.value)) - Number(starred.includes(a.value)));
+  const gone = names.filter(option => hidden.includes(option.value));
+  const rows = names.filter(option => app.repoShowHidden || !gone.includes(option)).map(option => {
+    const isHidden = gone.includes(option);
+    const isStar = starred.includes(option.value);
+    const short = option.value.split('/').pop();
+    const row = h('button', {
+      role: 'menuitem',
+      class: [option.value === select.value ? 'selected' : '', isHidden ? 'dim' : ''].filter(Boolean).join(' '),
+      title: 'Right-click to star it or hide it',
+      onclick: () => { closeMenu(); repoPick(option.value); }
+    }, isStar ? h('span', { class: 'star', 'aria-label': 'Starred' }, '\u2605') : null, isHidden ? `${option.textContent} (hidden)` : option.textContent);
+    row.addEventListener('contextmenu', event => {
+      popMenu(event, [
+        [isStar ? `Remove the star from ${short}` : `Star ${short} to keep it at the top`, () => {
+          repoStar(option.value, !isStar);
+          setTimeout(() => repoOpen(true), 0);
+        }],
+        [isHidden ? `Show ${short} in this list` : `Hide ${short} from this list`, () => {
+          repoHide(option.value, !isHidden);
+          if (!isHidden && select.value === option.value) repoPick('');
+          else if (app.all) loadRuns().catch(() => {});
+          setTimeout(() => repoOpen(true), 0);
+        }]
+      ]);
+    });
+    return row;
+  });
+  if (every) {
+    rows.unshift(
+      h('button', {
+        role: 'menuitem',
+        class: select.value === ALL_REPOS ? 'selected all' : 'all',
+        title: 'Shows the runs, builds and actions of every repository in this list together',
+        onclick: () => { closeMenu(); repoPick(ALL_REPOS); }
+      }, every.textContent),
+      h('hr')
+    );
+  }
+  const toggle = h('button', {
+    role: 'menuitem',
+    class: 'toggle',
+    disabled: !gone.length,
+    onclick: event => { event.stopPropagation(); app.repoShowHidden = !app.repoShowHidden; repoOpen(true); }
+  }, !gone.length ? 'No hidden repositories' : app.repoShowHidden ? 'Hide hidden' : `View hidden (${gone.length})`);
+  if (!gone.length) app.repoShowHidden = false;
+  menu.dataset.name = 'repos';
+  menu.classList.add('owners');
+  fill(menu, rows.length ? rows : h('button', { role: 'menuitem', disabled: true }, 'Every repository here is hidden'), h('hr'), toggle);
+  menu.hidden = false;
+  const box = button.getBoundingClientRect();
+  menu.style.minWidth = `${box.width}px`;
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(box.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
+  const current = menu.querySelector('button.selected');
+  if (current) current.scrollIntoView({ block: 'nearest' });
+}
+
 async function loadRepos() {
   const error = $('repo-error');
   error.hidden = true;
@@ -388,6 +577,7 @@ async function loadRepos() {
   ownerSync();
   fill($('repo-select'), h('option', { value: '' }, 'Loading'));
   $('repo-select').disabled = true;
+  repoSync();
   let result;
   try {
     result = await api('repos');
@@ -395,6 +585,7 @@ async function loadRepos() {
     fill($('owner-filter'), h('option', { value: '' }, 'Could not load'));
     ownerSync();
     fill($('repo-select'), h('option', { value: '' }, 'Could not load'));
+    repoSync();
     error.textContent = `GitHub did not return your repositories: ${failure.message}`;
     error.hidden = false;
     return;
@@ -420,8 +611,11 @@ async function loadRepos() {
   ownerSync();
   renderRepos();
   loadMinutes();
-  if (last.repo && app.repos.some(repo => repo.full === last.repo && repo.owner === $('owner-filter').value)) {
+  if (last.all && allRepos().length) {
+    enterAll();
+  } else if (last.repo && app.repos.some(repo => repo.full === last.repo && repo.owner === $('owner-filter').value)) {
     $('repo-select').value = last.repo;
+    repoSync();
     selectRepo(last.repo, last.branch);
   }
 }
@@ -493,7 +687,7 @@ function remember() {
   if (!app.repos || !app.state || !app.state.user) return;
   const last = lastPicks();
   const branch = app.branch || (last.repo === app.repo ? last.branch : '') || '';
-  localStorage.setItem('aemu-last', JSON.stringify({ login: app.state.user.login, owner: $('owner-filter').value, repo: app.repo || '', branch }));
+  localStorage.setItem('aemu-last', JSON.stringify({ login: app.state.user.login, owner: $('owner-filter').value, repo: app.all ? '' : app.repo || '', all: !!app.all, branch }));
 }
 
 function renderRepos() {
@@ -502,9 +696,11 @@ function renderRepos() {
   const empty = app.appMode ? 'Not connected yet: use the link below' : 'No repositories here';
   fill($('repo-select'),
     h('option', { value: '' }, list.length ? 'Choose a repository' : empty),
-    list.map(repo => h('option', { value: repo.full, selected: repo.full === app.repo }, `${repo.name}${repo.private ? '  (private)' : ''}`))
+    list.length ? h('option', { value: ALL_REPOS, selected: !!app.all }, '(Show all)') : null,
+    list.map(repo => h('option', { value: repo.full, selected: !app.all && repo.full === app.repo }, `${repo.name}${repo.private ? '  (private)' : ''}`))
   );
   $('repo-select').disabled = !list.length;
+  repoSync();
 }
 
 function resetRepo(full) {
@@ -514,10 +710,12 @@ function resetRepo(full) {
   app.local = null;
   app.branch = null;
   app.filter = '';
-  app.runs = [];
-  app.active = new Set();
-  app.open.clear();
-  app.details.clear();
+  if (!app.all) {
+    app.runs = [];
+    app.active = new Set();
+    app.open.clear();
+    app.details.clear();
+  }
   app.sel = null;
   app.unchecked.clear();
   app.history = [];
@@ -543,10 +741,75 @@ async function selectRepo(full, branch) {
     if (app.repo !== full) return;
     app.info = info;
     renderSession();
-    await loadRuns();
+    if (!app.all) await loadRuns();
   } catch (error) {
     toast(error.message, true);
   }
+}
+
+function enterAll() {
+  app.all = false;
+  resetRepo(null);
+  app.all = true;
+  app.allRuns = new Map();
+  app.allFlows = null;
+  renderRepos();
+  renderSession();
+  renderRuns();
+  remember();
+  loadRuns().catch(error => toast(error.message, true));
+  loadFlowsAll().catch(() => {});
+}
+
+function leaveAll() {
+  app.all = false;
+  app.allRuns = new Map();
+  app.allFlows = null;
+  app.runs = [];
+  app.active = new Set();
+  app.open.clear();
+  app.details.clear();
+}
+
+async function loadFlowsAll() {
+  const list = allRepos();
+  const found = list.length ? await api('workflowsAll', { repos: list }) : {};
+  if (!app.all) return;
+  app.allFlows = new Map(Object.entries(found));
+  renderSession();
+}
+
+function tookRuns(runs) {
+  const before = app.active;
+  app.runs = runs;
+  app.active = new Set(runs.filter(run => run.status !== 'completed').map(run => run.id));
+  if ($('auto-download').checked) {
+    for (const run of runs) {
+      if (before.has(run.id) && run.status === 'completed' && waiting(run).length) autoSave(run);
+    }
+  }
+  return Promise.all(
+    runs.filter(run => app.open.has(run.id) && (run.status !== 'completed' || !app.details.has(run.id) || app.details.get(run.id).live)).map(run => loadDetail(run))
+  );
+}
+
+async function loadRunsAll(only) {
+  const wanted = allRepos();
+  const list = only ? only.filter(repo => wanted.includes(repo)) : wanted;
+  if (!only) app.allLoading = app.allRuns.size === 0;
+  if (app.allLoading) renderRuns();
+  try {
+    const result = list.length ? await api('runsAll', { repos: list }) : { runs: {}, failed: {} };
+    if (!app.all) return;
+    for (const [repo, runs] of Object.entries(result.runs)) app.allRuns.set(repo, runs);
+    for (const repo of [...app.allRuns.keys()]) if (!wanted.includes(repo)) app.allRuns.delete(repo);
+    if (!only) app.allFailed = Object.keys(result.failed).length;
+    const runs = [...app.allRuns.values()].flat().sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, 100);
+    await tookRuns(runs);
+  } finally {
+    app.allLoading = false;
+  }
+  if (app.all) renderRuns();
 }
 
 async function reloadRepo() {
@@ -576,7 +839,7 @@ function renderBranches() {
 }
 
 function renderRunFilter() {
-  const list = app.info ? app.info.workflows : [];
+  const list = app.info && !app.all ? app.info.workflows : [];
   if (!list.some(workflow => String(workflow.id) === app.filter)) app.filter = '';
   const select = $('run-filter');
   fill(select,
@@ -600,11 +863,23 @@ function renderSession() {
   const info = app.info;
   fill($('repo-title'), app.repo
     ? [app.repo, info ? h('span', { class: 'tag' + (info.private ? '' : ' public') }, info.private ? 'Private: uses your Actions minutes' : 'Public: free minutes') : h('span', { class: 'muted' }, 'Loading')]
-    : h('span', { class: 'muted' }, 'Pick a repository above.'));
+    : h('span', { class: 'muted' }, app.all ? 'Showing every repository. Choose an action below to start one.' : 'Pick a repository above.'));
   const session = app.state ? app.state.sessionWorkflow : '';
   const wanted = app.select || $('workflow').value || session;
-  app.select = null;
+  if (info || !app.repo) app.select = null;
   const others = info ? info.workflows.filter(workflow => workflow.file !== session).sort((a, b) => a.name.localeCompare(b.name)) : [];
+  const elsewhere = app.all && app.allFlows
+    ? [...app.allFlows.entries()].filter(([repo, list]) => repo !== app.repo && list.length).sort((a, b) => a[0].localeCompare(b[0])).map(([repo, list]) =>
+        h('optgroup', { label: repo }, [...list].sort((a, b) => a.name.localeCompare(b.name)).map(workflow => h('option', { value: `${repo}::${workflow.file}` }, `${workflow.name} (${workflow.file})`))))
+    : [];
+  if (app.all && !app.repo) {
+    fill($('workflow'), h('option', { value: '' }, app.allFlows ? (elsewhere.length ? 'Choose an action from any repository' : 'These repositories have no actions') : 'Reading every repository\'s actions'), elsewhere);
+    renderBranches();
+    renderRunFilter();
+    renderUnpushed();
+    renderInputs();
+    return;
+  }
   fill($('workflow'),
     h('option', { value: session, selected: wanted === session }, 'AEMU session (pick a platform below)'),
     others.length
@@ -613,7 +888,8 @@ function renderSession() {
     h('optgroup', { label: 'New' },
       h('option', { value: NEW_TEMPLATE, selected: wanted === NEW_TEMPLATE }, 'New action from a template'),
       h('option', { value: NEW_CODE, selected: wanted === NEW_CODE }, 'New action from code')
-    )
+    ),
+    elsewhere
   );
   renderBranches();
   renderRunFilter();
@@ -830,7 +1106,7 @@ function renderInputs() {
   }
   const locked = !canLive && !needsAdd;
   liveBox.disabled = locked;
-  $('options-locked').hidden = canLive || isNew;
+  $('options-locked').hidden = canLive || isNew || (app.all && !app.repo);
   $('options-locked').textContent = needsAdd
     ? 'This action does not have AEMU\'s steps yet. Tick an option and AEMU shows you exactly what it would add to the action. Nothing changes until you commit and push it there.'
     : 'AEMU cannot show, record or photograph this action\'s screen, because it cannot add its steps to it: the action cannot be started by hand, or you may not change files in this repository. Downloading builds still works.';
@@ -1342,27 +1618,19 @@ async function takeFiles(files) {
 }
 
 async function loadRuns() {
+  if (app.all) return loadRunsAll();
   if (!app.repo) return;
   const full = app.repo;
   const runs = await api('runs', { repo: full, workflow: Number(app.filter) || 0 });
-  if (app.repo !== full) return;
-  app.runs = runs;
-  const before = app.active;
-  app.active = new Set(runs.filter(run => run.status !== 'completed').map(run => run.id));
-  if ($('auto-download').checked) {
-    for (const run of runs) {
-      if (before.has(run.id) && run.status === 'completed' && waiting(run).length) autoSave(run);
-    }
-  }
-  await Promise.all(
-    runs.filter(run => app.open.has(run.id) && (run.status !== 'completed' || !app.details.has(run.id) || app.details.get(run.id).live)).map(run => loadDetail(run))
-  );
+  if (app.repo !== full || app.all) return;
+  await tookRuns(runs);
   renderRuns();
 }
 
 async function loadDetail(run) {
-  const detail = await api('run', { repo: app.repo, id: run.id });
+  const detail = await api('run', { repo: run.repo || app.repo, id: run.id });
   detail.live = run.status !== 'completed';
+  for (const job of detail.jobs || []) job.repo = run.repo || app.repo;
   app.details.set(run.id, detail);
 }
 
@@ -1389,7 +1657,7 @@ function waiting(run) {
 async function saveRun(run) {
   let total = 0;
   for (const artifact of waiting(run)) {
-    const result = await api('download', { repo: app.repo, id: artifact.id, name: artifact.name });
+    const result = await api('download', { repo: run.repo || app.repo, id: artifact.id, name: artifact.name });
     app.saved.set(artifact.id, result.file);
     total += result.size;
   }
@@ -1498,7 +1766,7 @@ function renderArtifact(artifact) {
           guard(event.target, async () => {
             event.target.textContent = 'Downloading';
             try {
-              const result = await api('download', { repo: app.repo, id: artifact.id, name: artifact.name });
+              const result = await api('download', { repo: artifact.repo || app.repo, id: artifact.id, name: artifact.name });
               app.saved.set(artifact.id, result.file);
               toast(`Saved ${artifact.name} (${size(result.size)}).`);
             } finally {
@@ -1543,7 +1811,7 @@ async function loadStepLog(job) {
   if (app.jobLogs.has(job.id)) return;
   app.jobLogs.set(job.id, { loading: true });
   try {
-    const log = await api('jobLog', { repo: app.repo, job: job.id });
+    const log = await api('jobLog', { repo: job.repo || app.repo, job: job.id });
     if (log.ready) app.jobLogs.set(job.id, { parts: stepLogs(job, log.text), cut: log.cut });
     else app.jobLogs.set(job.id, { none: true });
   } catch (error) {
@@ -1626,14 +1894,14 @@ function updateTray() {
 
 async function cancelRun(run) {
   if (!(await ask(`Cancel "${run.name}"? It stops on GitHub and cannot be resumed.`, 'Cancel run'))) return;
-  await api('cancel', { repo: app.repo, id: run.id });
+  await api('cancel', { repo: run.repo || app.repo, id: run.id });
   toast('Cancelling. GitHub takes a few seconds to stop the run.');
   app.watchUntil = Date.now() + 60000;
   setTimeout(() => loadRuns().catch(() => {}), 3000);
 }
 
 async function rerunRun(run, failed) {
-  await api('rerun', { repo: app.repo, id: run.id, failed });
+  await api('rerun', { repo: run.repo || app.repo, id: run.id, failed });
   toast(failed ? 'Running the failed jobs again.' : 'Running it again.');
   app.watchUntil = Date.now() + 60000;
   setTimeout(() => loadRuns().catch(() => {}), 3000);
@@ -1757,8 +2025,9 @@ function renderRuns() {
   updateTray();
   if (!$('menu').hidden && ($('menu').dataset.name || '').startsWith('builds-')) drawBuilds();
   const list = $('run-list');
-  if (!app.repo) return fill(list, h('li', { class: 'muted plain' }, 'Pick a repository to see its runs.'));
-  if (!app.runs.length) return fill(list, h('li', { class: 'muted plain' }, app.filter ? 'No runs of this action yet.' : 'No runs yet.'));
+  if (!app.repo && !app.all) return fill(list, h('li', { class: 'muted plain' }, 'Pick a repository to see its runs.'));
+  if (app.all && app.allLoading) return fill(list, h('li', { class: 'muted plain' }, `Reading the runs of ${allRepos().length} repositories`));
+  if (!app.runs.length) return fill(list, h('li', { class: 'muted plain' }, app.all ? 'No runs yet in any of these repositories.' : app.filter ? 'No runs of this action yet.' : 'No runs yet.'));
   fill(list,
     app.runs.map(run =>
       h('li', null,
@@ -1766,7 +2035,7 @@ function renderRuns() {
           dot(run),
           h('div', { class: 'run-title' },
             h('div', null, run.name),
-            h('div', { class: 'muted' }, `${statusWord(run)} · ${run.workflow} · ${run.branch || ''} · ${ago(run.created)}`)
+            h('div', { class: 'muted' }, `${app.all && run.repo ? `${run.repo.split('/').pop()} · ` : ''}${statusWord(run)} · ${run.workflow} · ${run.branch || ''} · ${ago(run.created)}`)
           ),
           runButton(run),
           liveFor(run.id)
@@ -2464,13 +2733,21 @@ $('login-token').addEventListener('click', event =>
     await refreshState();
   })
 );
-$('owner-filter').addEventListener('change', () => { ownerSync(); clearRepo(); renderRepos(); remember(); loadMinutes(); });
+$('owner-filter').addEventListener('change', () => { ownerSync(); if (app.all) leaveAll(); clearRepo(); renderRepos(); remember(); loadMinutes(); });
 if ($('owner-button')) $('owner-button').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); ownerOpen(); });
 $('repo-select').addEventListener('change', event => {
+  if (event.target.value === ALL_REPOS) {
+    enterAll();
+    repoSync();
+    return;
+  }
+  if (app.all) leaveAll();
   if (event.target.value) selectRepo(event.target.value);
   else clearRepo();
   remember();
+  repoSync();
 });
+if ($('repo-button')) $('repo-button').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); repoOpen(); });
 $('reload-repos').addEventListener('click', event => guard(event.target, async () => { clearRepo(); await loadRepos(); }));
 $('org-connect').addEventListener('click', () => {
   const url = $('org-add').value;
@@ -2488,7 +2765,17 @@ window.addEventListener('focus', () => {
 $('platform').addEventListener('change', renderVersions);
 $('platform').addEventListener('change', () => renderInputs());
 $('version').addEventListener('change', renderDevices);
-$('workflow').addEventListener('change', () => { renderInputs(); freshSpec(); });
+$('workflow').addEventListener('change', () => {
+  const picked = $('workflow').value;
+  if (picked.includes('::')) {
+    const [repo, file] = picked.split('::');
+    app.select = file;
+    selectRepo(repo);
+    return;
+  }
+  renderInputs();
+  freshSpec();
+});
 $('branch').addEventListener('change', event => {
   const name = event.target.value;
   const local = app.local && app.local.local ? app.local : null;
@@ -2548,10 +2835,15 @@ drop.addEventListener('drop', event => {
 
 let ticks = 0;
 setInterval(() => {
-  if (!app.repo || !app.state || !app.state.signedIn) return;
+  if ((!app.repo && !app.all) || !app.state || !app.state.signedIn) return;
   ticks += 1;
   const active = app.runs.some(run => run.status !== 'completed');
-  if (active || Date.now() < app.watchUntil || ticks % 8 === 0) loadRuns().catch(() => {});
+  if (app.all) {
+    const busy = new Set(app.runs.filter(run => run.status !== 'completed').map(run => run.repo));
+    if (app.repo && Date.now() < app.watchUntil) busy.add(app.repo);
+    if (ticks % 15 === 0) loadRunsAll().catch(() => {});
+    else if (busy.size) loadRunsAll([...busy]).catch(() => {});
+  } else if (active || Date.now() < app.watchUntil || ticks % 8 === 0) loadRuns().catch(() => {});
   if (ticks % 40 === 0) loadMinutes();
   if (ticks % 450 === 0) loadPrices();
 }, 8000);

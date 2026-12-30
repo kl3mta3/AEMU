@@ -37,17 +37,27 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Read the version
+      - name: Set the version
         id: version
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [ -z "$version" ]; then
+          base=$(node -p "require('./src-tauri/tauri.conf.json').version.split('.').slice(0, 2).join('.')")
+          if [ -z "$base" ]; then
             echo "::error::No version was found in src-tauri/tauri.conf.json"
             exit 1
           fi
+          version="$base.$GITHUB_RUN_NUMBER"
+          updates=false
+          if [ -n "$SIGNING_KEY" ]; then
+            updates=true
+          else
+            echo "::warning::There is no TAURI_SIGNING_PRIVATE_KEY secret, so this build has no signed update files and installed copies of AEMU will not be offered it."
+          fi
+          node scripts/set-version.mjs "$version" "$updates"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
-          echo "Building AEMU $version"
+          echo "updates=$updates" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -67,6 +77,9 @@ jobs:
         run: npm ci
 
       - name: Build AEMU
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run build
 
       - name: Collect the files
@@ -77,6 +90,10 @@ jobs:
           cp src-tauri/target/release/aemu.exe "out/AEMU_${version}_x64.exe"
           cp src-tauri/target/release/bundle/nsis/*-setup.exe "out/AEMU_${version}_x64-setup.exe"
           cp src-tauri/target/release/bundle/msi/*.msi "out/AEMU_${version}_x64.msi"
+          if [ "${{ steps.version.outputs.updates }}" = "true" ]; then
+            mkdir -p sig
+            cp src-tauri/target/release/bundle/nsis/*-setup.exe.sig sig/setup.sig
+          fi
           ls -l out
           {
             echo "### AEMU ${version} for Windows"
@@ -147,5 +164,10 @@ jobs:
             gh release edit "$tag" --notes-file changelog.md "${flags[@]}"
           else
             gh release create "$tag" out/* --title "AEMU $version" --notes-file changelog.md --target "$GITHUB_SHA" "${flags[@]}"
+          fi
+          if [ "${{ steps.version.outputs.updates }}" = "true" ]; then
+            mkdir -p manifest
+            node scripts/update-manifest.mjs --version "$version" --base "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag" --file manifest/latest.json --notes changelog.md --add "windows-x86_64,windows-x86_64-nsis=AEMU_${version}_x64-setup.exe=sig/setup.sig"
+            gh release upload "$tag" manifest/latest.json --clobber
           fi
           echo "Published: $(gh release view "$tag" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"

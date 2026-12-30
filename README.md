@@ -55,8 +55,8 @@ After signing in, AEMU can use every repository and organization your GitHub acc
 
 Two buttons sit under the AEMU title: **Sessions** and **Repo**. Below them are three dropdowns that stay the same on both:
 
-- **Organization:** an organization, or **Personal Account (No Organization)** for your own repositories.
-- **Repository:** the repository to work in.
+- **Organization:** an organization, or **Personal Account (No Organization)** for your own repositories. Right-click an organization in the list to hide it; **View hidden** at the bottom of the list shows the hidden ones so you can pick one or right-click it to bring it back.
+- **Repository:** the repository to work in. Right-click a repository to hide it from the list, and use **View hidden** at the bottom the same way. Hiding only tidies the list on this PC; nothing changes on GitHub. Right-click also offers **Star**: starred repositories stay at the top of the list. **(Show all)**, the first entry, shows the runs and builds of every repository in the list together, newest first, each marked with its repository; hidden repositories are left out. In that view the **Action** list holds every repository's actions, grouped by repository: choose one and AEMU sets up Start for that repository while the list of runs stays combined. The combined list holds the newest 100 runs, up to 10 from each repository, and re-reads everything every two minutes, or every few seconds for repositories that have a run in progress.
 - **Branch:** the branch to run on or work on.
 
 **Sessions** is where you start machines and actions and download what they produce. **Repo** is where you work on the repository's files from your PC.
@@ -347,14 +347,15 @@ Five workflows in `.github/workflows` build and test AEMU on GitHub's machines. 
 **Windows build** (`release-windows.yml`)
 
 - Builds the installer, the MSI and the plain `.exe`, and keeps them with the run for 14 days.
-- Tick **Publish this build as a release** to create a release named after the version in `src-tauri/tauri.conf.json`, such as `v0.1.0`, with those three files attached.
+- Every run gets its own version: the first two numbers come from `src-tauri/tauri.conf.json` and the third is the run's number, such as `0.1.42`. Raise the first two by hand when you want.
+- Tick **Publish this build as a release** to create a release named after that version, such as `v0.1.42`, with those three files attached.
 - The release gets a change log: what each download is, then every commit since the previous release. Text you type in **Extra text** goes at the top.
-- If a release for that version already exists, its Windows files and change log are replaced. Change the version number to make a new release.
+- With the `TAURI_SIGNING_PRIVATE_KEY` secret in place, the release also gets `latest.json`, the signed list that installed copies of AEMU read to find updates. Without the secret the build still works, with a warning, and nobody is offered it as an update.
 
 **Linux build** (`release-linux.yml`)
 
 - Builds a `.deb`, an `.rpm` and an AppImage, and keeps them with the run for 14 days.
-- With **Add this build to a release** ticked, it attaches them to the release for this version and adds them to its list of downloads. Leave the release name empty to use this version's release, or type another one.
+- With **Add this build to a release** ticked, it attaches them to the newest release, builds with that release's version, and adds them to its list of downloads and to `latest.json`. Type a release name to use another one.
 - Run the Windows build with the release box ticked first, so the release exists.
 
 **Mac build** (`release-macos.yml`)
@@ -389,6 +390,19 @@ Five workflows in `.github/workflows` build and test AEMU on GitHub's machines. 
 - **Machine** is a Mac by default, so the text and controls look as they do on a Mac. Pick `windows-latest` if no Mac is free; the layout is the same but the font is Windows's.
 - The pictures show the app's contents without the macOS window frame. They are in the **AEMU-mac-screenshots** download on the run.
 - To run it on your own computer: `npm install --no-save playwright`, `npx playwright install webkit`, build the test copy with `cargo build --manifest-path src-tauri/Cargo.toml`, then set `SHOT_TOKEN` and `SHOT_REPO` and run `node scripts/mac-screenshots.mjs`.
+
+## Updates
+
+AEMU checks GitHub for a newer release when it starts and once a day. When there is one it asks: **Update and restart** downloads it, checks its signature, installs it and opens AEMU again; **Later** leaves it until the next check. Settings, General, **Updates** shows your version, has **Check for updates**, a switch for the automatic check, and **Get pre-release builds too**.
+
+- The Windows installer copy, the Mac `.dmg` copy and the Linux AppImage update themselves.
+- The no-install `AEMU.exe`, the MSI copy and the `.deb` and `.rpm` copies cannot replace themselves, so AEMU tells you a new version exists and opens its download page.
+- The Mac App Store copy is updated by the App Store and never checks.
+- A release marked as a pre-release is only offered when **Get pre-release builds too** is ticked.
+
+Updates are signed. The public half of the key is in `src-tauri/tauri.conf.json`; the private half must be the repository secret `TAURI_SIGNING_PRIVATE_KEY`, and must never be committed. If that key is lost, copies already installed cannot be updated and have to be reinstalled by hand, so keep a copy of it somewhere safe. `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is only needed if the key was made with a password.
+
+A build made on your own computer with `npm run build` is version `0.1.0` and has no update files, so it is always offered the newest release.
 
 ## Console
 

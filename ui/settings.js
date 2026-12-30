@@ -260,6 +260,51 @@
       await set({ editor: picked.path });
     });
 
+    const updateAuto = h('input', { type: 'checkbox' });
+    const updatePre = h('input', { type: 'checkbox' });
+    const updateNow = h('button', { type: 'button' }, 'Check for updates');
+    const updateGet = h('button', { type: 'button', class: 'primary', hidden: true });
+    const updateText = h('p', { class: 'settings-current', role: 'status' });
+    const updatePaint = () => {
+      const prefs = updatePrefs();
+      const state = updater.state;
+      updateAuto.checked = prefs.auto;
+      updatePre.checked = prefs.pre;
+      updateGet.hidden = !(state && state.found);
+      if (!state) {
+        updateText.textContent = 'AEMU has not checked for updates yet.';
+      } else if (state.kind === 'store') {
+        updateText.textContent = `You have AEMU ${state.current}. The App Store keeps this copy up to date.`;
+      } else if (state.found) {
+        updateText.textContent = `AEMU ${state.found.version} is available. You have ${state.current}.${state.can ? '' : ` ${UPDATE_WHY[state.kind] || ''}`}`;
+        updateGet.textContent = state.can ? 'Update and restart' : 'Open the download page';
+      } else {
+        updateText.textContent = `You have AEMU ${state.current}, the newest version. Last checked ${when(updater.checked)}.`;
+      }
+      const store = !!state && state.kind === 'store';
+      updateAuto.disabled = updatePre.disabled = updateNow.disabled = store;
+    };
+    updateAuto.addEventListener('change', () => {
+      localStorage.setItem('aemu-update-auto', updateAuto.checked ? 'on' : 'off');
+    });
+    updatePre.addEventListener('change', () => {
+      localStorage.setItem('aemu-update-pre', updatePre.checked ? 'on' : 'off');
+      run(updateNow, () => updateCheck(false));
+    });
+    updateNow.addEventListener('click', () => run(updateNow, async () => {
+      updateText.textContent = 'Checking';
+      try {
+        const state = await updateCheck(false);
+        if (state && state.found) await updateOffer(state);
+      } finally {
+        updatePaint();
+      }
+    }));
+    updateGet.addEventListener('click', () => run(updateGet, () => updateOffer(updater.state)));
+    window.addEventListener('aemu-update-checked', updatePaint);
+    updatePaint();
+    if (tauri && !updater.state) updateCheck(false).catch(() => {});
+
     missed.addEventListener('change', () => run(missed, () => set({ missed: missed.value })));
     autostart.addEventListener('change', () => run(autostart, () => set({ autostart: autostart.checked })));
     startMinimized.addEventListener('change', () => run(startMinimized, () => set({ startMinimized: startMinimized.checked })));
@@ -302,6 +347,12 @@
         h('label', { class: 'check' }, autostart, 'Start AEMU when I sign in to this computer'),
         h('label', { class: 'check' }, startMinimized, 'Start minimised to the tray when the computer starts it')
       ),
+      tauri ? card('Updates',
+        updateText,
+        h('div', { class: 'row settings-actions' }, updateGet, updateNow),
+        h('label', { class: 'check' }, updateAuto, 'Check for updates when AEMU starts, and once a day'),
+        h('label', { class: 'check' }, updatePre, 'Get pre-release builds too')
+      ) : null,
       card('Editor',
         h('label', null, 'Open files with', editor),
         editorRow

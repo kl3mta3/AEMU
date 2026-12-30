@@ -122,7 +122,7 @@ function openConsole(run) {
   if (page.root) page.root.remove();
   clearInterval(page.timer);
   page.root = h('div', { class: 'modal console' });
-  page.run = { id: run.id, name: run.name, repoName: app.repo };
+  page.run = { id: run.id, name: run.name, repoName: run.repo || app.repo };
   page.jobs = [];
   page.picked = 0;
   page.logs = new Map();

@@ -32,15 +32,33 @@ jobs:
         id: version
         env:
           GIVEN_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [ -z "$version" ]; then
-            echo "::error::No version was found in src-tauri/tauri.conf.json"
+          tag="$GIVEN_TAG"
+          if [ -z "$tag" ]; then
+            tag=$(gh release list --limit 30 --json tagName,isDraft --jq '[.[] | select(.isDraft | not)][0].tagName // empty' || true)
+          fi
+          if [ -n "$tag" ]; then
+            version="${tag#v}"
+          else
+            version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+            tag="v$version"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The release name $tag does not give a version like v0.1.42."
             exit 1
           fi
-          tag="${GIVEN_TAG:-v$version}"
+          updates=false
+          if [ -n "$SIGNING_KEY" ]; then
+            updates=true
+          else
+            echo "::warning::There is no TAURI_SIGNING_PRIVATE_KEY secret, so this build has no signed update files and installed copies of AEMU will not be offered it."
+          fi
+          node scripts/set-version.mjs "$version" "$updates"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "updates=$updates" >> "$GITHUB_OUTPUT"
           echo "Building AEMU $version for the release $tag"
 
       - name: Check the release exists
@@ -77,6 +95,9 @@ jobs:
         run: npm ci
 
       - name: Build AEMU
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run build
 
       - name: Collect the files
@@ -96,6 +117,10 @@ jobs:
           if [ "$found" = "0" ]; then
             echo "::error::The build finished but produced no Linux packages."
             exit 1
+          fi
+          if [ "${{ steps.version.outputs.updates }}" = "true" ]; then
+            mkdir -p sig
+            cp src-tauri/target/release/bundle/appimage/*.AppImage.sig sig/appimage.sig
           fi
           ls -l out
           {
@@ -124,6 +149,9 @@ jobs:
           tag="${{ steps.version.outputs.tag }}"
           version="${{ steps.version.outputs.version }}"
           gh release upload "$tag" out/* --clobber
+          if [ "${{ steps.version.outputs.updates }}" = "true" ]; then
+            bash scripts/publish-manifest.sh "$tag" "$version" --add "linux-x86_64=AEMU_${version}_x86_64.AppImage=sig/appimage.sig"
+          fi
           gh release view "$tag" --json body --jq .body > notes.md
           if ! grep -q "AEMU_${version}_amd64.deb" notes.md; then
             python3 - "$version" <<'PY'

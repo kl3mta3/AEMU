@@ -199,15 +199,17 @@ label.check > input { display: inline-block; width: auto; margin: 0; flex: none;
 #picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 8px 14px 0; }
 #picker label { margin-bottom: 0; }
 #picker select { margin-bottom: 0; }
-#owner-button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 4px; text-align: left; }
-#owner-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#owner-button::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 3px 0; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
-#owner-filter.swapped { display: none; }
+#owner-button, #repo-button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-top: 4px; text-align: left; }
+#owner-button span, #repo-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#owner-button::after, #repo-button::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 3px 0; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+#owner-filter.swapped, #repo-select.swapped { display: none; }
 #menu.owners { max-height: 60vh; overflow: auto; }
 #menu.owners button { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #menu.owners button.selected { background: #20304f; }
 #menu.owners button.dim { color: var(--muted, #8a93a6); font-style: italic; }
 #menu.owners button.toggle { color: var(--accent); }
+#menu.owners button .star { color: #e3b341; margin-right: 6px; }
+#menu.owners button.all { font-weight: 600; }
 #menu.owners button.toggle:disabled { color: var(--muted, #8a93a6); }
 #picker-links { justify-content: flex-end; gap: 14px; }
 #picker-links .quiet { padding: 0; }
