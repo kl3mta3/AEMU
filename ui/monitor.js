@@ -159,6 +159,11 @@ function drawMonitor(view) {
         await view.load(true);
       }) }, 'Clear the cache')
     ),
+    data.ports ? h('p', { class: 'runner-ports' }, h('strong', null, 'Ports: '), [
+      data.ports.host && data.ports.host !== data.ports.web ? `web ${data.ports.host} on the server (${data.ports.web} inside the container)` : `web ${data.ports.web}`,
+      data.ports.stun ? `direct-connection checks UDP ${data.ports.stun}` : 'direct-connection checks none',
+      `video relay UDP ${data.ports.video} and UDP ${data.ports.low} to ${data.ports.high}`
+    ].join(' · ')) : null,
     data.relay ? h('div', { class: 'spread' },
       h('span', null, data.relay.on
         ? `Relay: on · ${data.relay.computers} computer${data.relay.computers === 1 ? '' : 's'} waiting for a phone · ${data.relay.links} link${data.relay.links === 1 ? '' : 's'} open · ${size(data.relay.moved)} passed since the runner started`
