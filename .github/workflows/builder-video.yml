@@ -1,0 +1,90 @@
+name: Action builder demo video
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: Repository to show in the video, as owner/name
+        type: string
+        required: true
+      pace:
+        description: Speed
+        type: choice
+        default: "1"
+        options:
+          - "0.75"
+          - "1"
+          - "1.5"
+      add:
+        description: Really add the finished action to that repository at the end
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  video:
+    name: Record the video
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Check the settings this needs
+        env:
+          VIDEO_TOKEN: ${{ secrets.SCREENSHOT_TOKEN }}
+        run: |
+          if [ -z "$VIDEO_TOKEN" ]; then
+            echo "::error::Add a repository secret named SCREENSHOT_TOKEN: a GitHub token that can read the repository to show. It is the same one the screenshots action uses."
+            exit 1
+          fi
+
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Install what the build and the video need
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libdbus-1-dev build-essential pkg-config cmake perl curl wget file patchelf ffmpeg fonts-noto-core fonts-open-sans
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Reuse earlier Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: builder-video
+
+      - name: Build the test copy
+        run: cargo build --manifest-path src-tauri/Cargo.toml
+
+      - name: Install the browser that records it
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Record the video
+        env:
+          VIDEO_TOKEN: ${{ secrets.SCREENSHOT_TOKEN }}
+          VIDEO_REPO: ${{ inputs.repo }}
+          VIDEO_PACE: ${{ inputs.pace }}
+          VIDEO_ADD: ${{ inputs.add }}
+          VIDEO_BROWSER: chromium
+          VIDEO_OUT: video
+        run: node scripts/builder-video.mjs
+
+      - name: Keep the video
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AEMU-builder-video-${{ github.run_number }}
+          path: |
+            video/*.mp4
+            video/*.png
+          if-no-files-found: warn
+          retention-days: 30

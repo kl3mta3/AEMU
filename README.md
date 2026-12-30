@@ -136,6 +136,17 @@ Click **+** to open the list of steps, grouped and searchable:
 - **AEMU's own:** Run commands on an Android emulator; Start an iPhone simulator. To add AEMU's live view to an action, commit it and then tick an option under **AEMU options** on Sessions.
 - **Anything else:** Use an action from GitHub by name; Custom step, written as plain YAML.
 
+**Save a build** and the release steps know what the steps above them build and where. **Which build** lists those builds by name: Save a build starts on the nearest one above it, and the release steps start on all of them. Pick another, all of them, or **I will type the path**; typing in the box chooses that for you. The path follows along if you change the build step, and the note under the box says whether it is certain or only the usual place. Each Save a build in an action needs its own name, so AEMU gives a second one the name `build-2`.
+
+Other steps offer what the action and the repository already know, always with **I will type it** as well:
+
+- **Which build** is also on the steps that publish a folder (GitHub Pages, S3, Google Cloud Storage, Azure, Cloudflare Pages, Netlify, FTP, Copy files to a server), on the three signing steps and on Google Play. Each lists only the builds it can use.
+- **Fetch a build from an earlier job** lists the builds other jobs save, starts on the last one, and makes its job wait for that job.
+- **Set up a language** offers the job's lists of versions. **Make a release** and **Add files to a release** offer the tag or release that started the action and tags made by earlier steps.
+- **Build a Docker image** fills in the image name when Sign in to a container registry for GitHub is above it, and lists the repository's Dockerfiles. **Build an iPhone or Mac app** lists its Xcode projects. **Run commands** lists script files at the top of the repository.
+- **Start another action** lists the repository's actions and branches. **Start a Scheduled Task in AEMU** lists the tasks on your runners. Branches and approval environments are lists too.
+- **Insert a value**, under commands and messages, adds one of the action's own options, lists or settings, or a fact about the run such as its branch, number or link.
+
 Each step has a switch to turn it off without removing it. **Run this step** can be: only if the steps before it worked, always, only after a failure, only on one branch, only if an option is ticked, or your own condition. **If it fails** can stop the action or carry on. Drag steps to reorder them. A step that needs a secret lets you pick one the repository has, or name a new one.
 
 AEMU works out the permissions the action needs from its steps, such as writing to the repository for a release.
@@ -405,7 +416,7 @@ On a runner, script events run on the server, repository events use the runner's
 
 ## Building and releasing from GitHub
 
-Five workflows in `.github/workflows` build and test AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
+Six workflows in `.github/workflows` build and test AEMU on GitHub's machines. Run them from the repository's **Actions** tab, or from AEMU itself.
 
 **Windows build** (`release-windows.yml`)
 
@@ -442,6 +453,14 @@ Five workflows in `.github/workflows` build and test AEMU on GitHub's machines. 
 - **Runner:** it asks the runner's relay for a made-up computer, as a phone does, and expects to be told none is waiting. With `AEMU_TEST_RUNNER_TOKEN` set to a paired device's token it does the full link instead.
 - Addresses come from secrets, so they never show in the log: `AEMU_TEST_RELAY_URL`, `AEMU_TEST_RUNNER_URL`, and `AEMU_TEST_RELAY_KEY` if the relay has an access key.
 - A relay that checks purchases answers the phone side with a request for proof. The test reports that as a note, since it has no purchase to show.
+
+**Action builder demo video** (`builder-video.yml`)
+
+- Records a captioned 1080p video of an action being built: opening the builder, choosing when and where it runs, a tour of every group of steps, adding steps, and the finished file. It is an MP4 with no sound.
+- Uses the same `SCREENSHOT_TOKEN` secret as the screenshots action. The video shows that account's name and picture, and the repository's runs.
+- **Repository** is `owner/name`. A repository with a project AEMU recognises, such as one with a `package.json`, shows its automatic set-up best.
+- It stops at the last question and adds nothing, unless **Really add the finished action** is ticked.
+- The video is in the **AEMU-builder-video** download on the run. If the recording fails, a picture of where it stopped is there instead.
 
 **Mac App Store screenshots** (`mac-screenshots.yml`)
 

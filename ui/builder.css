@@ -50,3 +50,6 @@
 .builder-results li.good strong { color: var(--good); }
 .builder-results li.bad strong { color: var(--bad); }
 .builder .note ul { margin: 0; padding-left: 18px; }
+.builder-known { display: grid; gap: 6px; }
+.builder-known select, .builder-known input { width: 100%; }
+.builder-insert { margin: -4px 0 8px; }

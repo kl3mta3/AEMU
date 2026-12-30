@@ -106,7 +106,7 @@ const BUILDER_MORE = {
   xcodebuild: {
     name: 'Build an iPhone or Mac app', group: 'Build and test', about: 'Runs xcodebuild. Needs a Mac.',
     fields: [['file', 'Workspace or project', 'text', { need: true, ph: 'App.xcworkspace or App.xcodeproj' }], ['scheme', 'Scheme', 'text', { need: true }], ['config', 'Configuration', 'text', { def: 'Release' }], ['destination', 'Destination', 'text', { def: 'generic/platform=iOS', hint: 'generic/platform=iOS for an iPhone, platform=macOS for a Mac.' }], ['more', 'Extra options (optional)', 'text', { ph: 'CODE_SIGNING_ALLOWED=NO' }]],
-    make: s => [{ name: 'Build with Xcode', lines: ['shell: bash', 'run: |', `  xcodebuild ${/\.xcworkspace$/.test(s.file || '') ? '-workspace' : '-project'} ${builderQuote(s.file)} -scheme ${builderQuote(s.scheme)} -configuration ${builderQuote(s.config || 'Release')} -destination ${builderQuote(s.destination || 'generic/platform=iOS')} ${s.more || ''} build`.replace(/\s+build$/, ' build')] }]
+    make: s => [{ name: 'Build with Xcode', lines: ['shell: bash', 'run: |', `  xcodebuild ${/\.xcworkspace$/.test(s.file || '') ? '-workspace' : '-project'} ${builderQuote(s.file)} -scheme ${builderQuote(s.scheme)} -configuration ${builderQuote(s.config || 'Release')} -destination ${builderQuote(s.destination || 'generic/platform=iOS')} ${/-derivedDataPath/.test(s.more || '') ? '' : '-derivedDataPath build '}${s.more || ''} build`.replace(/\s+build$/, ' build')] }]
   },
   tauri: {
     name: 'Build a Tauri app', group: 'Build and test', about: 'Installs the packages and runs the Tauri build. Put Set up Node.js and Set up Rust before it.',
@@ -265,8 +265,8 @@ const BUILDER_MORE = {
     fields: [['app', 'The app', 'text', { need: true, ph: 'build/App.app' }], ['identity', 'Signing identity', 'text', { need: true, ph: 'Developer ID Application: Your Name (TEAMID)' }], ['cert', 'Secret with the certificate (base64)', 'secret', { def: 'APPLE_CERTIFICATE' }], ['pass', 'Secret with its password', 'secret', { def: 'APPLE_CERTIFICATE_PASSWORD' }], ['notarize', 'Have Apple check it (notarize)', 'tick', { def: false }], ['appleId', 'Secret with the Apple ID', 'secret', { def: 'APPLE_ID', show: s => !!s.notarize }], ['applePass', 'Secret with the app-specific password', 'secret', { def: 'APPLE_PASSWORD', show: s => !!s.notarize }], ['team', 'Secret with the Team ID', 'secret', { def: 'APPLE_TEAM_ID', show: s => !!s.notarize }]],
     make: s => [
       { name: 'Put the signing certificate in place', lines: ['uses: apple-actions/import-codesign-certs@v3', ...builderWith([['p12-file-base64', builderFromSecret(s.cert)], ['p12-password', builderFromSecret(s.pass)]])] },
-      { name: 'Sign the Mac app', lines: ['shell: bash', ...builderEnv([['SIGN_APP', s.app], ['SIGN_IDENTITY', s.identity]]), 'run: |', '  codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$SIGN_APP"', '  codesign --verify --deep --strict "$SIGN_APP"'] },
-      ...(s.notarize ? [{ name: 'Have Apple check the app', lines: ['shell: bash', ...builderEnv([['SIGN_APP', s.app], ['NOTARY_ID', builderFromSecret(s.appleId)], ['NOTARY_PASSWORD', builderFromSecret(s.applePass)], ['NOTARY_TEAM', builderFromSecret(s.team)]]), 'run: |', '  ditto -c -k --keepParent "$SIGN_APP" "$RUNNER_TEMP/notarize.zip"', '  xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$NOTARY_ID" --password "$NOTARY_PASSWORD" --team-id "$NOTARY_TEAM" --wait', '  xcrun stapler staple "$SIGN_APP"'] }] : [])
+      { name: 'Sign the Mac app', lines: ['shell: bash', ...builderEnv([['SIGN_APP', s.app], ['SIGN_IDENTITY', s.identity]]), 'run: |', '  SIGN_APP="$(compgen -G "$SIGN_APP" | head -n 1)"', '  codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" "$SIGN_APP"', '  codesign --verify --deep --strict "$SIGN_APP"'] },
+      ...(s.notarize ? [{ name: 'Have Apple check the app', lines: ['shell: bash', ...builderEnv([['SIGN_APP', s.app], ['NOTARY_ID', builderFromSecret(s.appleId)], ['NOTARY_PASSWORD', builderFromSecret(s.applePass)], ['NOTARY_TEAM', builderFromSecret(s.team)]]), 'run: |', '  SIGN_APP="$(compgen -G "$SIGN_APP" | head -n 1)"', '  ditto -c -k --keepParent "$SIGN_APP" "$RUNNER_TEMP/notarize.zip"', '  xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$NOTARY_ID" --password "$NOTARY_PASSWORD" --team-id "$NOTARY_TEAM" --wait', '  xcrun stapler staple "$SIGN_APP"'] }] : [])
     ]
   },
   signandroid: {
@@ -336,6 +336,134 @@ const BUILDER_MORE = {
 for (const [type, spec] of Object.entries(BUILDER_MORE)) {
   BUILDER_NODES[type] = spec.name;
   BUILDER_GROUP_OF[type] = spec.group;
+}
+
+function builderMakes(step) {
+  const top = String(step.folder || '').trim().replace(/^\.\//, '').replace(/\/+$/, '');
+  const under = path => (top && top !== '.' ? `${top}/${path}` : path);
+  const arg = String(step.args || '');
+  if (step.type === 'gradle') {
+    const task = String(step.task || 'assembleRelease');
+    const paths = [];
+    if (/assemble|build/i.test(task)) paths.push(under('**/build/outputs/apk/**/*.apk'));
+    if (/bundle/i.test(task)) paths.push(under('**/build/outputs/bundle/**/*.aab'));
+    return { paths, sure: true };
+  }
+  if (step.type === 'xcodebuild') return /-derivedDataPath/.test(step.more || '') ? { paths: [] } : { paths: ['build/Build/Products/*/*.app'], sure: true };
+  if (step.type === 'tauri') {
+    const target = /--target[ =](\S+)/.exec(arg);
+    return { paths: [`src-tauri/target/${target ? `${target[1]}/` : ''}${/--debug/.test(arg) ? 'debug' : 'release'}/bundle`], sure: true };
+  }
+  if (step.type === 'electron') return { paths: ['dist/*.exe', 'dist/*.dmg', 'dist/*.zip', 'dist/*.AppImage', 'dist/*.deb'], sure: true };
+  if (step.type === 'unity') return { paths: ['build'], sure: true };
+  if (step.type === 'pypi') return { paths: ['dist'], sure: true };
+  if (step.type === 'download') return { paths: [String(step.path || 'builds').replace(/^\.\//, '').replace(/\/+$/, '')], sure: true };
+  if (step.type !== 'run') return { paths: [] };
+  const text = String(step.text || '');
+  const known = [
+    [/flutter build apk/, 'build/app/outputs/flutter-apk/*.apk'],
+    [/flutter build appbundle/, 'build/app/outputs/bundle/release/*.aab'],
+    [/flutter build web/, 'build/web'],
+    [/python3? -m build/, 'dist'],
+    [/gradlew\S*\s+[^\n]*assemble/, '**/build/outputs/apk/**/*.apk'],
+    [/gradlew\S*\s+[^\n]*bundle/, '**/build/outputs/bundle/**/*.aab'],
+    [/gradlew\S*\s+[^\n]*\bbuild\b/, '**/build/libs/*.jar'],
+    [/\bmvn\b[^\n]*\b(package|verify|install)\b/, 'target/*.jar']
+  ].filter(([test]) => test.test(text)).map(([, path]) => under(path));
+  if (known.length) return { paths: known, sure: true };
+  const usual = [
+    [/\b(npm run|yarn( run)?|pnpm( run)?) build\b/, 'dist'],
+    [/cargo build[^\n]*--release/, 'target/release'],
+    [/dotnet (build|publish)[^\n]*(-c|--configuration) Release/, '**/bin/Release']
+  ].filter(([test]) => test.test(text)).map(([, path]) => under(path));
+  return { paths: usual, sure: false };
+}
+
+const BUILDER_TAKES = {
+  upload: ['path', 'files'], release: ['files', 'release'], releasefiles: ['files', 'release'],
+  pages: ['folder', 'folder'], s3: ['folder', 'folder'], gcs: ['folder', 'folder'], cfpages: ['folder', 'folder'], netlify: ['folder', 'folder'], azure: ['pack', 'folder'],
+  ftp: ['local', 'ftp'], scp: ['source', 'scp'], signwin: ['files', 'signwin'], signmac: ['app', 'macapp'], signandroid: ['folder', 'apkdir'], play: ['files', 'play']
+};
+
+function builderPathKey(step) {
+  return (BUILDER_TAKES[step.type] || [''])[0];
+}
+
+function builderShape(kind, before, paths) {
+  const folders = paths.filter(path => !path.includes('*') && !/\.[A-Za-z0-9]{1,8}$/.test(path));
+  if (kind === 'files') return paths;
+  if (kind === 'release') return paths.map(path => (folders.includes(path) ? `${path}/**/*` : path));
+  if (kind === 'folder') return folders.slice(0, 1);
+  if (kind === 'ftp') return folders.slice(0, 1).map(path => `./${path}/`);
+  if (kind === 'scp') return folders.slice(0, 1).map(path => `${path}/*`);
+  if (kind === 'signwin') {
+    if (before.type === 'tauri') return folders.map(path => `${path}/nsis/*.exe`);
+    if (before.type === 'run') return folders.filter(path => /(^|\/)target\/release$/.test(path)).map(path => `${path}/*.exe`);
+    return paths.filter(path => /\.exe$/.test(path));
+  }
+  if (kind === 'macapp') return before.type === 'tauri' ? folders.map(path => `${path}/macos/*.app`) : paths.filter(path => /\.app$/.test(path));
+  if (kind === 'play') return paths.filter(path => /\.(aab|apk)$/.test(path));
+  if (kind === 'apkdir') {
+    if (before.type !== 'gradle') return [];
+    const top = String(before.folder || '').trim().replace(/^\.\//, '').replace(/\/+$/, '');
+    return [`${top && top !== '.' ? `${top}/` : ''}app/build/outputs/${/bundle/i.test(before.task || '') ? 'bundle' : 'apk'}/release`];
+  }
+  return [];
+}
+
+function builderBuilds(job, step) {
+  const index = job.steps.indexOf(step);
+  const kind = (BUILDER_TAKES[step.type] || ['', 'files'])[1];
+  return job.steps.slice(0, Math.max(0, index)).map((before, at) => {
+    const made = before.off ? { paths: [] } : builderMakes(before);
+    const title = String(before.title || '').trim();
+    const said = before.type === 'run' ? builderStepName(before) : before.type === 'download' ? `Fetch ${before.name || 'the builds'}` : BUILDER_NODES[before.type] || before.type;
+    return { id: before.id, at: at + 1, name: `${at + 1}. ${title || said}`, paths: builderShape(kind, before, made.paths), sure: !!made.sure && kind !== 'apkdir' };
+  }).filter(each => each.paths.length);
+}
+
+function builderFillPaths(doc) {
+  for (const job of doc.jobs || []) {
+    for (const step of job.steps || []) {
+      const key = builderPathKey(step);
+      if (!key) continue;
+      const spec = BUILDER_MORE[step.type];
+      const about = spec ? spec.fields.find(([name]) => name === key) : null;
+      const usual = about && about[3] && about[3].def !== undefined ? String(about[3].def) : '';
+      const many = ['upload', 'release', 'releasefiles'].includes(step.type);
+      if (step.buildFrom === undefined) {
+        const given = String(step[key] || '').trim();
+        step.buildFrom = step.pathAuto === true ? 'all' : given && given !== usual ? 'own' : many && step.type !== 'upload' ? 'all' : 'near';
+        for (const old of ['pathAuto', 'pathFrom', 'pathSure']) delete step[old];
+      }
+      if (step.buildFrom === 'own') continue;
+      const builds = builderBuilds(job, step);
+      if (!['near', 'all'].includes(step.buildFrom) && !builds.some(each => each.id === step.buildFrom)) {
+        step.buildFrom = 'near';
+        step.buildLost = true;
+      }
+      const chosen = step.buildFrom === 'all' ? builds : step.buildFrom === 'near' ? builds.slice(-1) : builds.filter(each => each.id === step.buildFrom);
+      step[key] = [...new Set(chosen.flatMap(each => each.paths))].join('\n') || usual;
+    }
+  }
+  return doc;
+}
+
+function builderBefore(doc, job) {
+  const found = new Set();
+  const visit = id => {
+    const at = (doc.jobs || []).find(each => each.id === id);
+    if (!at || found.has(id)) return;
+    found.add(id);
+    (at.needs || []).forEach(visit);
+  };
+  (job.needs || []).forEach(visit);
+  return found;
+}
+
+function builderSaves(doc, job) {
+  return (doc.jobs || []).filter(other => other !== job && !builderBefore(doc, other).has(job.id)).flatMap(other =>
+    (other.steps || []).filter(step => step.type === 'upload' && !step.off).map(step => ({ name: String(step.name || 'build').trim(), job: other })));
 }
 
 function builderCron(on) {
@@ -560,6 +688,7 @@ function builderCheck(doc) {
   }
   const jobs = doc.jobs || [];
   if (!jobs.length) return 'Add at least one job.';
+  const saved = new Map();
   for (const [index, job] of jobs.entries()) {
     const said = jobs.length > 1 ? `Job ${index + 1}${job.name ? ` (${job.name})` : ''}: ` : '';
     if (!(job.steps || []).length) return `${said}Add at least one step.`;
@@ -572,6 +701,20 @@ function builderCheck(doc) {
       const where = `${said}Step ${at + 1} (${BUILDER_NODES[step.type] || step.type})`;
       if (step.type === 'run' && !String(step.file || '').trim() && !String(step.text || '').trim()) return `${where} has no commands.`;
       if (step.type === 'upload' && !builderList(step.path).length) return `${where} needs the folder or file to save.`;
+      if (step.type === 'download' && !step.off && jobs.length > 1) {
+        const wanted = String(step.name || '').trim();
+        const saves = builderSaves(doc, job).filter(each => !wanted || each.name === wanted);
+        const ready = builderBefore(doc, job);
+        if (saves.length && !saves.some(each => ready.has(each.job.id))) return `${where} fetches a build from ${saves[0].job.name || 'another job'}, so this job must wait for it. Tick it under "Wait for these jobs to finish first".`;
+      }
+      if (step.type === 'upload' && !step.off) {
+        const name = String(step.name || 'build').trim();
+        const lists = (job.matrix || []).filter(part => part.name && builderList(part.values).length > 1);
+        const loose = lists.find(part => !name.includes(`matrix.${part.name}`));
+        if (loose) return `${where}: this job runs once for each "${loose.name}", and each run needs its own build name. Add \${{ matrix.${loose.name} }} to the name.`;
+        if (saved.has(name)) return `${where} saves a build named "${name}", and so does ${saved.get(name)}. Give each one its own name.`;
+        saved.set(name, where);
+      }
       if (step.type === 'uses' && !/^[\w.-]+\/[\w./-]+@[\w./-]+$/.test(String(step.action || '').trim()) && !/^\.\//.test(String(step.action || '').trim())) return `${where} needs the action as owner/name@version, such as actions/cache@v4.`;
       if (step.type === 'webhook' && step.from === 'text' && !/^https:\/\//.test(step.url || '')) return `${where} needs an address that starts with https://.`;
       if (step.type === 'webhook' && step.from !== 'text' && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(step.secret || 'WEBHOOK_URL')) return `${where} needs the name of the secret that holds the address.`;
@@ -743,4 +886,4 @@ function builderRead(text) {
   return { doc, edited, changed };
 }
 
-if (typeof module !== 'undefined') module.exports = { builderCompile, builderCheck, builderSecrets, builderSlug, builderCron, builderRead, builderUpgrade, builderSteps, builderHash, BUILDER_LANGS, BUILDER_NODES, BUILDER_MORE, BUILDER_GROUPS, BUILDER_GROUP_OF };
+if (typeof module !== 'undefined') module.exports = { builderCompile, builderCheck, builderSecrets, builderSlug, builderCron, builderRead, builderUpgrade, builderSteps, builderHash, builderFillPaths, builderBuilds, builderBefore, builderSaves, BUILDER_LANGS, BUILDER_NODES, BUILDER_MORE, BUILDER_GROUPS, BUILDER_GROUP_OF };

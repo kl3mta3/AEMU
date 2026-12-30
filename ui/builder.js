@@ -31,7 +31,7 @@ function builderNewStep(type, b) {
   if (type === 'checkout') Object.assign(step, { history: false, submodules: false });
   if (type === 'setup') Object.assign(step, builderLang(b, (b && b.found && b.found.lang) || 'node'));
   if (type === 'run') Object.assign(step, { shell: 'bash', text: '', folder: '', file: '', source: 'text' });
-  if (type === 'upload') Object.assign(step, { name: 'build', path: '', days: 14 });
+  if (type === 'upload') Object.assign(step, { name: b && b.doc ? builderFreeName(b) : 'build', path: '', days: 14 });
   if (type === 'release') Object.assign(step, { tag: '', releaseName: '', files: '', prerelease: false });
   if (type === 'webhook') Object.assign(step, { format: 'json', from: 'secret', secret: 'WEBHOOK_URL', url: '', message: '', token: '', when: 'always' });
   if (type === 'uses') Object.assign(step, { action: '', with: [] });
@@ -189,14 +189,19 @@ function builderFields(b, step, spec) {
     if (kind === 'tick') {
       flush();
       made.push(builderTick(label, step[key], set(key, again), opts.hint));
+    } else if (builderPathKey(step) === key) {
+      flush();
+      const [area, note, which] = builderPathBox(b, step, key, opts.ph);
+      made.push(...(which ? [which] : []), field(label, area), note);
     } else if (kind === 'area') {
       flush();
-      made.push(field(label, builderArea(step[key], opts.ph, 3, set(key)), opts.hint));
+      made.push(field(label, builderMark(builderArea(step[key], opts.ph, 3, set(key)), step, key), opts.hint));
+      if ((BUILDER_INSERTS[step.type] || []).includes(key)) made.push(builderInsert(b, step, key));
     } else {
       const control = kind === 'choice' ? choice(opts.options, step[key], set(key, again))
         : kind === 'secret' ? builderSecretPick(b, step[key], set(key))
           : kind === 'number' ? h('input', { type: 'number', value: step[key], oninput: event => set(key)(event.target.value) })
-            : builderText(step[key], opts.ph || (opts.def !== undefined ? String(opts.def) : ''), set(key));
+            : builderKnownField(b, step, key, opts.ph || (opts.def !== undefined ? String(opts.def) : ''));
       pair.push(field(label, control, opts.hint));
       if (pair.length === 2) flush();
     }
@@ -227,7 +232,7 @@ function builderBody(b, step) {
     const file = known.file.find(name => names.has(name)) || '';
     parts.push(h('div', { class: 'pair' },
       field('Language', choice(Object.entries(BUILDER_LANGS).map(([id, lang]) => [id, lang.name]), step.lang, value => { Object.assign(step, builderLang(b, value)); b.touched = true; redraw(); })),
-      step.versionFile ? field('Version', h('input', { value: `From ${step.versionFile}`, disabled: true })) : field('Version', builderText(step.version, known.version, set('version')), `Leave empty for ${known.version}. To use a list of versions from the job, type \${{ matrix.name }}.`)
+      step.versionFile ? field('Version', h('input', { value: `From ${step.versionFile}`, disabled: true })) : field('Version', builderKnownField(b, step, 'version', known.version), `Leave empty for ${known.version}. To use a list of versions from the job, type \${{ matrix.name }}.`)
     ));
     if (file) parts.push(builderTick(`Use the version named in ${file}`, !!step.versionFile, value => { step.versionFile = value ? file : ''; b.touched = true; redraw(); }, 'The repository already says which version it wants, so the action follows it.'));
     if (step.lang === 'node') parts.push(field('Package manager', choice([['npm', 'npm'], ['yarn', 'Yarn'], ['pnpm', 'pnpm']], step.manager || 'npm', set('manager'))));
@@ -239,9 +244,9 @@ function builderBody(b, step) {
     const fromFile = step.source === 'file' || (!!step.file && step.source !== 'text');
     parts.push(field('What to run', choice([['text', 'Commands typed here'], ['file', 'A script file in the repository']], fromFile ? 'file' : 'text', value => { step.source = value; if (value === 'text') step.file = ''; b.touched = true; redraw(); })));
     if (fromFile) {
-      parts.push(field('Script file', builderText(step.file, 'scripts/build.sh', set('file')), 'Its path from the top of the repository.'));
+      parts.push(field('Script file', builderKnownField(b, step, 'file', 'scripts/build.sh'), 'Its path from the top of the repository.'));
     } else {
-      parts.push(field('Commands', builderArea(step.text, 'One command per line, such as\nnpm ci\nnpm test', 5, set('text'))));
+      parts.push(field('Commands', builderMark(builderArea(step.text, 'One command per line, such as\nnpm ci\nnpm test', 5, set('text')), step, 'text')), builderInsert(b, step, 'text'));
       if (offered.length) {
         parts.push(h('div', { class: 'row builder-fills' }, h('span', { class: 'muted' }, 'Add for me:'), offered.map(([key, label]) => h('button', { type: 'button', class: 'quiet', title: fills[key], onclick: () => {
           step.text = [String(step.text || '').replace(/\s+$/, ''), fills[key]].filter(Boolean).join('\n');
@@ -260,14 +265,16 @@ function builderBody(b, step) {
       field('Name of the build', builderText(step.name, 'build', set('name'))),
       field('Keep it for (days)', h('input', { type: 'number', min: '1', max: '90', value: step.days, oninput: event => set('days')(event.target.value) }))
     ));
-    parts.push(field('Folders or files to save', builderArea(step.path, 'One per line, such as\ndist\nout/*.zip', 3, set('path'))));
+    const [area, note, which] = builderPathBox(b, step, 'path', 'One per line, such as\ndist\nout/*.zip');
+    parts.push(which, field('Folders or files to save', area), note);
   } else if (step.type === 'release') {
     parts.push(h('p', { class: 'muted' }, 'Makes a release on GitHub with a change log written from the commits. AEMU gives the action permission to write to the repository for this.'));
     parts.push(h('div', { class: 'pair' },
-      field('Tag', builderText(step.tag, 'v${{ github.run_number }}', set('tag')), 'Leave empty for a new tag on every run, such as v42.'),
+      field('Tag', builderKnownField(b, step, 'tag', 'v${{ github.run_number }}'), 'Leave empty for a new tag on every run, such as v42.'),
       field('Title (optional)', builderText(step.releaseName, 'the tag', set('releaseName')))
     ));
-    parts.push(field('Files to attach', builderArea(step.files, 'One per line, such as\ndist/*.exe', 3, set('files'))));
+    const [area, note, which] = builderPathBox(b, step, 'files', 'One per line, such as\ndist/*.exe');
+    parts.push(which, field('Files to attach', area), note);
     parts.push(builderTick('Mark it as a pre-release', step.prerelease, set('prerelease')));
   } else if (step.type === 'webhook') {
     parts.push(h('div', { class: 'pair' },
@@ -288,7 +295,7 @@ function builderBody(b, step) {
         });
       }), 'Sent as "Authorization: Bearer" followed by the key, which is what Coolify expects.'));
     } else {
-      parts.push(field('Message (optional)', builderText(step.message, 'the action, the repository and how it ended', set('message')), 'Leave empty and it says which action ran, in which repository, and whether it worked.'));
+      parts.push(field('Message (optional)', builderMark(builderText(step.message, 'the action, the repository and how it ended', set('message')), step, 'message'), 'Leave empty and it says which action ran, in which repository, and whether it worked.'), builderInsert(b, step, 'message'));
     }
   } else if (step.type === 'uses') {
     const listId = `known-${step.id}`;
@@ -310,7 +317,7 @@ function builderBody(b, step) {
       field('Run this step', choice(BUILDER_WHEN, step.when || 'ok', set('when', true))),
       field('If it fails', choice(BUILDER_FAIL, step.onFail || 'stop', set('onFail')))
     ));
-    if (step.when === 'branch') parts.push(field('Branch', builderText(step.whenValue, b.branch || 'main', set('whenValue'))));
+    if (step.when === 'branch') parts.push(field('Branch', builderKnownField(b, step, 'whenValue', b.branch || 'main')));
     if (step.when === 'input') {
       const ticks = (b.doc.on.inputs || []).filter(input => input.kind === 'tick' && input.name);
       parts.push(ticks.length
@@ -337,7 +344,7 @@ function builderNode(b, job, step, index) {
     h('label', { class: 'node-on', title: step.off ? 'Switched off: the action skips this step. Tick to switch it on.' : 'Switched on. Untick to have the action skip this step without removing it.' },
       h('input', { type: 'checkbox', checked: !step.off, 'aria-label': 'This step is switched on', onclick: event => event.stopPropagation(), onchange: event => { step.off = !event.target.checked; b.touched = true; redraw(); } })),
     h('button', { class: 'more', 'aria-label': 'Step options', onclick: click => popMenu(click, [
-      ['Duplicate', () => { list.splice(index + 1, 0, { ...JSON.parse(JSON.stringify(step)), id: newId() }); b.touched = true; redraw(); }],
+      ['Duplicate', () => { list.splice(index + 1, 0, { ...JSON.parse(JSON.stringify(step)), id: newId(), ...(step.type === 'upload' ? { name: builderFreeName(b) } : {}) }); b.touched = true; redraw(); }],
       ['Move up', () => { list.splice(index - 1, 0, list.splice(index, 1)[0]); b.touched = true; redraw(); }, index === 0],
       ['Move down', () => { list.splice(index + 1, 0, list.splice(index, 1)[0]); b.touched = true; redraw(); }, index === list.length - 1],
       ...others.map(other => [`Move to ${other.name || 'the other job'}`, () => { list.splice(index, 1); other.steps.push(step); b.touched = true; redraw(); }]),
@@ -371,6 +378,218 @@ function builderNode(b, job, step, index) {
   return node;
 }
 
+function builderPathNote(b, step) {
+  const job = b.doc.jobs.find(each => each.steps.includes(step));
+  const builds = job ? builderBuilds(job, step) : [];
+  const lost = step.buildLost ? 'The build chosen before is no longer above this step, so AEMU went back to the nearest one. ' : '';
+  if (step.buildFrom === 'own') return 'Paths start from the top of the repository.';
+  if (!builds.length) return `${lost}AEMU cannot tell where the steps before this one put their files. Type the folder or files here, starting from the top of the repository.`;
+  const chosen = step.buildFrom === 'all' ? builds : step.buildFrom === 'near' ? builds.slice(-1) : builds.filter(each => each.id === step.buildFrom);
+  return lost + (chosen.every(each => each.sure)
+    ? 'This is where that step puts what it builds. It changes if you change that step.'
+    : 'This is the usual place, but projects differ, so check it.');
+}
+
+function builderPathBox(b, step, key, placeholder) {
+  builderFillPaths(b.doc);
+  const job = b.doc.jobs.find(each => each.steps.includes(step));
+  const builds = job ? builderBuilds(job, step) : [];
+  const many = ['upload', 'release', 'releasefiles'].includes(step.type);
+  const typed = value => {
+    step[key] = value;
+    step.buildFrom = 'own';
+    step.buildLost = false;
+    b.touched = true;
+  };
+  const area = many ? builderArea(step[key], placeholder, 3, typed) : builderText(step[key], placeholder, typed);
+  area.dataset.pathStep = step.id;
+  area.dataset.pathKey = key;
+  const near = builds[builds.length - 1];
+  const pick = builds.length ? choice([
+    ['near', `The build above: ${near.name}`],
+    ...builds.map(each => [each.id, each.name]),
+    ...(many && builds.length > 1 ? [['all', `All ${builds.length} builds above`]] : step.buildFrom === 'all' ? [['all', 'Every build above']] : []),
+    ['own', 'I will type the path']
+  ], step.buildFrom, value => {
+    step.buildFrom = value;
+    step.buildLost = false;
+    b.touched = true;
+    builderDraw(b);
+  }, { 'data-build-step': step.id }) : null;
+  return [area, h('p', { class: 'muted', 'data-path-note': step.id }, builderPathNote(b, step)), pick ? field('Which build', pick) : null];
+}
+
+function builderSyncPaths(b) {
+  builderFillPaths(b.doc);
+  const steps = builderAllSteps(b.doc);
+  for (const area of b.panel.querySelectorAll('[data-path-step]')) {
+    const step = steps.find(each => each.id === area.dataset.pathStep);
+    if (!step) continue;
+    if (area !== document.activeElement && area.value !== step[area.dataset.pathKey]) area.value = step[area.dataset.pathKey] || '';
+    const pick = b.panel.querySelector(`[data-build-step="${step.id}"]`);
+    if (pick && pick.value !== step.buildFrom) pick.value = step.buildFrom;
+    const note = b.panel.querySelector(`[data-path-note="${step.id}"]`);
+    if (note) note.textContent = builderPathNote(b, step);
+  }
+}
+
+function builderTags(b, job) {
+  const ready = builderBefore(b.doc, job);
+  const found = [];
+  for (const other of b.doc.jobs) {
+    if (other !== job && !ready.has(other.id)) continue;
+    for (const step of other.steps) {
+      if (step.off || !['tag', 'release'].includes(step.type)) continue;
+      found.push([step.tag || 'v${{ github.run_number }}', `The tag from ${BUILDER_NODES[step.type]}${step.tag ? ` (${step.tag})` : ' (a new one each run)'}`, step.type]);
+    }
+  }
+  return found;
+}
+
+function builderKnown(b, step, key) {
+  const doc = b.doc;
+  const job = doc.jobs.find(each => each.steps.includes(step));
+  if (!job) return [];
+  const info = b.info || {};
+  const branches = (info.branches || []).map(name => [name, name]);
+  const root = b.files || [];
+  const lists = (job.matrix || []).filter(part => part.name && part.values && part.name !== 'os');
+  const once = list => list.filter(([value], at) => list.findIndex(each => each[0] === value) === at);
+  if (step.type === 'setup' && key === 'version') return lists.length ? [['', `The usual one (${(BUILDER_LANGS[step.lang] || BUILDER_LANGS.node).version})`], ...lists.map(part => [`\${{ matrix.${part.name} }}`, `Each version in the list "${part.name}"`])] : [];
+  if (step.type === 'download' && key === 'name') {
+    const saves = builderSaves(doc, job);
+    return saves.length ? [['', 'Every build saved so far'], ...once(saves.map(each => [each.name, `${each.name}, from ${each.job.name || 'another job'}`]))] : [];
+  }
+  if (step.type === 'release' && key === 'tag') {
+    const tags = builderTags(b, job).filter(([, , type]) => type === 'tag').map(([value, name]) => [value, name]);
+    const started = doc.on.tags ? [['${{ github.ref_name }}', 'The tag that started the action']] : [];
+    return tags.length || started.length ? once([['', 'A new tag on every run, such as v42'], ...started, ...tags]) : [];
+  }
+  if (step.type === 'releasefiles' && key === 'tag') {
+    const list = [];
+    if (doc.on.release) list.push(['${{ github.event.release.tag_name }}', 'The release that started the action']);
+    if (doc.on.tags) list.push(['${{ github.ref_name }}', 'The tag that started the action']);
+    return once([...list, ...builderTags(b, job).filter(([, , type]) => type === 'release').map(([value, name]) => [value, name])]);
+  }
+  if (step.type === 'dispatch' && key === 'file') return (info.workflows || []).filter(each => each.file !== doc.file).map(each => [each.file, `${each.name} (${each.file})`]);
+  if (step.type === 'dispatch' && key === 'branch') return branches.length ? [['', 'The branch this run is on'], ...branches] : [];
+  if (key === 'whenValue' && step.when === 'branch') return branches;
+  if (step.type === 'docker' && key === 'file') return root.filter(file => !file.folder && /dockerfile/i.test(file.name)).map(file => [file.name, file.name]);
+  if (step.type === 'xcodebuild' && key === 'file') return root.filter(file => /\.xc(workspace|odeproj)$/.test(file.name)).sort((a, z) => z.name.length - a.name.length).map(file => [file.name, file.name]);
+  if (step.type === 'run' && key === 'file') return root.filter(file => !file.folder && /\.(sh|ps1|py)$/i.test(file.name)).map(file => [file.name, file.name]);
+  if (step.type === 'aemutask' && key === 'task') return (b.tasks || []).map(task => [task.id, `${task.name}, on ${task.runner}`]);
+  return [];
+}
+
+function builderKnownBox(options, value, placeholder, typed, onchange, ontype) {
+  if (!options.length) return builderText(value, placeholder, onchange);
+  const blank = options.some(([each]) => each === '');
+  const own = typed || (value && !options.some(([each]) => each === value));
+  return h('span', { class: 'builder-known' },
+    choice([...(blank || value || own ? [] : [['', 'Choose one']]), ...options, ['@own', 'I will type it']], own ? '@own' : value || '', next => {
+      ontype(next === '@own');
+      if (next !== '@own') onchange(next);
+    }),
+    own ? builderText(value, placeholder, onchange, { 'aria-label': 'Typed value' }) : null
+  );
+}
+
+function builderKnownField(b, step, key, placeholder) {
+  return builderKnownBox(builderKnown(b, step, key), step[key], placeholder, (step.typed || {})[key], value => {
+    step[key] = value;
+    b.touched = true;
+    if (step.type === 'download' && key === 'name') builderWaitFor(b, step);
+  }, own => {
+    step.typed = { ...(step.typed || {}), [key]: own };
+    b.touched = true;
+    setTimeout(() => builderDraw(b), 0);
+  });
+}
+
+function builderWaitFor(b, step) {
+  const job = b.doc.jobs.find(each => each.steps.includes(step));
+  if (!job) return;
+  const ready = builderBefore(b.doc, job);
+  for (const save of builderSaves(b.doc, job)) {
+    if ((step.name ? save.name === step.name : true) && !ready.has(save.job.id)) job.needs = [...new Set([...(job.needs || []), save.job.id])];
+  }
+}
+
+function builderPreset(b, job, step) {
+  const first = key => {
+    const found = builderKnown(b, step, key).find(([value]) => value);
+    if (found && !step[key]) step[key] = found[0];
+  };
+  if (step.type === 'download') {
+    const saves = builderSaves(b.doc, job);
+    if (saves.length) step.name = saves[saves.length - 1].name;
+    builderWaitFor(b, step);
+  }
+  if (step.type === 'upload') {
+    for (const part of job.matrix || []) if (part.name && builderList(part.values).length > 1) step.name += `-\${{ matrix.${part.name} }}`;
+  }
+  if (step.type === 'releasefiles') first('tag');
+  if (step.type === 'xcodebuild') first('file');
+  if (step.type === 'docker' && b.repo) {
+    const signed = job.steps.filter(each => each.type === 'registry' && !each.off).pop();
+    if (signed && (!signed.where || signed.where === 'ghcr')) {
+      step.tags = `ghcr.io/${b.repo.toLowerCase()}:latest`;
+      step.push = true;
+    }
+  }
+}
+
+function builderInsert(b, step, key) {
+  const items = [];
+  const job = b.doc.jobs.find(each => each.steps.includes(step));
+  if (!job) return null;
+  const put = value => () => {
+    const box = b.panel.querySelector(`[data-insert="${step.id}-${key}"]`);
+    if (!box) return;
+    const from = box.selectionStart === null || box.dataset.used !== 'yes' ? box.value.length : box.selectionStart;
+    const to = box.dataset.used !== 'yes' ? box.value.length : box.selectionEnd;
+    box.setRangeText(value, from, to, 'end');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.focus();
+  };
+  for (const input of b.doc.on.manual ? b.doc.on.inputs || [] : []) if (input.name) items.push([`Option: ${input.name}`, put(`\${{ inputs.${input.name} }}`)]);
+  for (const part of job.matrix || []) if (part.name) items.push([`List: ${part.name}`, put(`\${{ matrix.${part.name} }}`)]);
+  for (const item of b.doc.env || []) if (item.name) items.push([`Setting: ${item.name}`, put(`\${{ env.${item.name} }}`)]);
+  if (items.length) items.push(null);
+  items.push(
+    ['Repository', put('${{ github.repository }}')],
+    ['Branch or tag', put('${{ github.ref_name }}')],
+    ['Commit', put('${{ github.sha }}')],
+    ['Run number', put('${{ github.run_number }}')],
+    ['Link to this run', put('${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}')],
+    ['How it went so far', put('${{ job.status }}')]
+  );
+  return h('div', { class: 'builder-insert' }, h('button', { type: 'button', class: 'quiet', onmousedown: event => {
+    const box = b.panel.querySelector(`[data-insert="${step.id}-${key}"]`);
+    if (box) box.dataset.used = box === document.activeElement ? 'yes' : 'no';
+    event.preventDefault();
+  }, onclick: click => popMenu(click, items) }, 'Insert a value'));
+}
+
+function builderMark(control, step, key) {
+  control.dataset.insert = `${step.id}-${key}`;
+  return control;
+}
+
+const BUILDER_INSERTS = { email: ['subject', 'body'], comment: ['text'], summary: ['text'], ssh: ['script'], emulator: ['script'] };
+
+function builderCopyName(b, copy, step) {
+  const taken = [...builderAllSteps(b.doc), ...copy.steps.filter(each => each !== step)].filter(each => each.type === 'upload').map(each => each.name);
+  for (let n = 2; ; n++) if (!taken.includes(`${step.name}-${n}`)) return `${step.name}-${n}`;
+}
+
+function builderFreeName(b) {
+  const taken = builderAllSteps(b.doc).filter(step => step.type === 'upload').map(step => step.name);
+  let name = 'build';
+  for (let n = 2; taken.includes(name); n++) name = `build-${n}`;
+  return name;
+}
+
 function builderPick(b, job) {
   const box = h('div', { class: 'modal builder-picker' });
   const find = h('input', { type: 'search', placeholder: 'Find a step, such as docker or slack', 'aria-label': 'Find a step', autocomplete: 'off', spellcheck: 'false' });
@@ -386,7 +605,9 @@ function builderPick(b, job) {
       const mine = shown.filter(([type]) => BUILDER_GROUP_OF[type] === group);
       if (!mine.length) return null;
       return h('section', null, h('h3', null, group), h('div', { class: 'builder-pick-grid' }, mine.map(([type, name]) => h('button', { type: 'button', class: 'builder-pick', onclick: () => {
-        job.steps.push(builderNewStep(type, b));
+        const step = builderNewStep(type, b);
+        job.steps.push(step);
+        builderPreset(b, job, step);
         b.touched = true;
         close();
         builderDraw(b);
@@ -438,7 +659,7 @@ function builderJob(b, job, index) {
         h('button', { type: 'button', class: 'quiet', disabled: hasOs, onclick: () => { job.matrix = [...(job.matrix || []), { name: 'os', values: 'ubuntu-latest, windows-latest, macos-latest' }]; job.machine = '@matrix'; b.touched = true; redraw(); } }, 'Run on several machines')
       ),
       (job.matrix || []).length ? builderTick('If one of them fails, stop the others', job.failFast, value => { job.failFast = value; b.touched = true; }) : null,
-      field('Wait for approval in this environment (optional)', builderText(job.environment, 'production', value => { job.environment = value; b.touched = true; }), 'The job waits until someone approves it, if that environment has required reviewers. Set those up in the repository\'s Settings, Environments.'),
+      field('Wait for approval in this environment (optional)', builderKnownBox((b.environments || []).length ? [['', 'No approval needed'], ...b.environments.map(name => [name, name])] : [], job.environment, 'production', job.environmentTyped, value => { job.environment = value; b.touched = true; }, own => { job.environmentTyped = own; setTimeout(() => builderDraw(b), 0); }), 'The job waits until someone approves it, if that environment has required reviewers. Set those up in the repository\'s Settings, Environments.'),
       String(job.extra || '').trim() ? field('Other settings from the file, kept as written', builderArea(job.extra, '', 4, value => { job.extra = value; b.touched = true; })) : null
     ),
     h('h3', null, 'Steps'),
@@ -454,7 +675,7 @@ function builderJob(b, job, index) {
       h('button', { type: 'button', class: 'more', 'aria-label': 'Job options', onclick: click => popMenu(click, [
         ['Move up', () => { doc.jobs.splice(index - 1, 0, doc.jobs.splice(index, 1)[0]); b.touched = true; redraw(); }, index === 0],
         ['Move down', () => { doc.jobs.splice(index + 1, 0, doc.jobs.splice(index, 1)[0]); b.touched = true; redraw(); }, index === doc.jobs.length - 1],
-        ['Duplicate', () => { const copy = JSON.parse(JSON.stringify(job)); copy.id = newId(); copy.key = ''; copy.name = `${job.name || 'Job'} copy`; copy.steps.forEach(step => { step.id = newId(); }); doc.jobs.splice(index + 1, 0, copy); b.touched = true; redraw(); }],
+        ['Duplicate', () => { const copy = JSON.parse(JSON.stringify(job)); copy.id = newId(); copy.key = ''; copy.name = `${job.name || 'Job'} copy`; const ids = new Map(); copy.steps.forEach(step => { const old = step.id; step.id = newId(); ids.set(old, step.id); }); copy.steps.forEach(step => { if (ids.has(step.buildFrom)) step.buildFrom = ids.get(step.buildFrom); if (step.type === 'upload') { step.name = builderCopyName(b, copy, step); } }); doc.jobs.splice(index + 1, 0, copy); b.touched = true; redraw(); }],
         null,
         ['Delete', async () => {
           if (!(await ask(`Delete the job "${job.name || `Job ${index + 1}`}" and its ${job.steps.length} step${job.steps.length === 1 ? '' : 's'}?`, 'Delete'))) return;
@@ -692,6 +913,7 @@ function builderRender(b) {
 }
 
 function builderDraw(b) {
+  builderFillPaths(b.doc);
   const keep = b.panel.scrollTop;
   fill(b.panel, builderRender(b));
   b.panel.scrollTop = keep;
@@ -762,6 +984,7 @@ async function builderLoad(b, branchOnly) {
       b.secrets = vault ? (vault.secrets || []).map(item => item.name) : [];
       b.vaultKnown = !!vault;
       b.variables = vault ? (vault.variables || []).map(item => item.name) : [];
+      b.environments = vault ? (vault.environments || []).filter(Boolean) : [];
     }
     b.files = await api('repoFiles', { repo, ref: b.branch }).catch(() => []);
     if (b.repo !== repo) return;
@@ -814,6 +1037,7 @@ async function builderSave(b) {
   builderFile(b);
   const here = { repo: b.repo, branch: b.branch };
   doc.copies = [here, ...(doc.copies || []).filter(copy => copy.repo !== b.repo)];
+  builderFillPaths(doc);
   const problem = builderCheck(doc);
   if (problem) throw new Error(problem);
   const content = builderCompile(JSON.parse(JSON.stringify(doc)));
@@ -888,6 +1112,12 @@ async function builderSave(b) {
   if (!b.isWindow && !failed && results.length === 1) builderClose(b);
 }
 
+async function builderTasks(b) {
+  const runners = await api('runnerList').catch(() => []);
+  const found = await Promise.all((runners || []).map(runner => api('runnerCall', { id: runner.id, op: 'taskList' }).then(list => (list.tasks || []).map(task => ({ id: task.id, name: task.name, runner: runner.name }))).catch(() => [])));
+  b.tasks = found.flat();
+}
+
 async function startBuilder(repo, branch, isWindow, file) {
   const panel = h('div', { class: 'panel editor builder', role: 'dialog', 'aria-label': file ? 'Edit an action' : 'Create an action' }, h('p', { class: 'muted' }, 'Loading'));
   const root = h('div', { class: isWindow ? 'window-page' : 'modal' }, panel);
@@ -895,6 +1125,9 @@ async function startBuilder(repo, branch, isWindow, file) {
   const doc = builderUpgrade({ id: newId(), name: file ? '' : 'Build', file: file || 'build.yml', on: { manual: true, inputs: [], push: false, pushBranches: '', pushPaths: '', tags: false, tagNames: '', pr: false, timer: false, timerKind: 'daily', timerTime: '02:00', timerDay: 1, cron: '', release: false, after: false, afterNames: '', afterResult: 'any', called: false, extra: '' }, env: [], copies: [], jobs: [builderNewJob({ jobs: [] })] });
   const b = { repo: repo || '', branch: branch || '', owner: repo ? repo.split('/')[0] : '', root, panel, isWindow, doc, editing: file || '', opened: false, info: null, files: [], secrets: [], variables: [], notes: [], touched: false, fileTouched: !!file, showFile: false, loading: false, error: '', results: null };
   builders.push(b);
+  builderTasks(b);
+  panel.addEventListener('input', () => builderSyncPaths(b));
+  panel.addEventListener('change', () => builderSyncPaths(b));
   for (let attempt = 0; attempt < 80 && !app.repos; attempt++) await sleep(250);
   if (!b.repo) builderSuggest(b);
   await builderLoad(b);
