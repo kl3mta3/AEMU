@@ -86,9 +86,18 @@ function runnerShowSecret(runner, button) {
   });
 }
 
-function runnerRefreshSecret(runner, button, after) {
+function runnerSignedOut(found) {
+  const gone = found.signedOut && found.signedOut.at ? found.signedOut : null;
+  if (found.retrying) return h('span', { class: 'bad' }, 'GitHub: cannot be reached. The sign-in is kept, and the runner keeps trying');
+  return h('span', { class: 'bad' }, gone ? `GitHub: signed out since ${new Date(gone.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. ${gone.why}` : 'GitHub: not signed in');
+}
+
+function runnerRefreshSecret(runner, button, after, about) {
   return guard(button, async () => {
-    if (!(await ask(`Give ${runner.name} a new secret? Devices that are already paired stay paired. The old secret stops working for new pairings straight away.`, 'Make a new secret'))) return;
+    const had = !about || about.pairing === 'secret';
+    if (!had) {
+      if (!(await ask(`Give ${runner.name} a secret? New computers will need it to pair. Devices that are already paired stay paired.`, 'Make a secret'))) return;
+    } else if (!(await ask(`Refresh the secret on ${runner.name}? The old secret stops working straight away, and any new computer needs the new one to pair. Devices that are already paired stay paired.`, 'Refresh the secret', { danger: true }))) return;
     const found = await api('runnerSecretRefresh', { id: runner.id });
     runnerDialog(`New secret for ${runner.name}`,
       h('p', null, 'The runner is already using the new secret. You do not need to restart it.'),
@@ -152,7 +161,7 @@ function runnerNode(runner) {
   let status;
   if (!found) status = h('span', { class: 'muted' }, 'Checking');
   else if (found.error) status = h('span', { class: 'bad' }, found.error);
-  else status = h('span', null, h('span', { class: 'good' }, 'Online'), ` · version ${found.version} · `, found.signedIn ? `GitHub: signed in as ${found.user ? found.user.login : 'someone'}` : h('span', { class: 'bad' }, 'GitHub: not signed in'));
+  else status = h('span', null, h('span', { class: 'good' }, 'Online'), ` · version ${found.version} · `, found.signedIn ? `GitHub: signed in as ${found.user ? found.user.login : 'someone'}` : runnerSignedOut(found));
   const nameBox = h('input', { value: runner.name, 'aria-label': 'Runner name', onchange: box => guard(null, async () => {
     await api('runnerRename', { id: runner.id, name: box.target.value.trim() });
     runner.name = box.target.value.trim();
@@ -168,7 +177,7 @@ function runnerNode(runner) {
     login ? h('p', { class: 'note' }, 'Enter this code on GitHub to sign the runner in: ', h('strong', { class: 'runner-code' }, login.userCode), ' ', h('button', { class: 'quiet', onclick: () => openExternal(login.verifyUrl) }, 'Open GitHub'), ' ', h('button', { class: 'quiet', onclick: () => copyText(login.userCode, 'Code') }, 'Copy code')) : null,
     h('div', { class: 'row' },
       h('button', { onclick: click => guard(click.target, async () => { await runnerAbout(runner); drawRunners(); }) }, 'Check'),
-      found && !found.error && !found.signedIn ? h('button', { class: 'primary', onclick: click => runnerSignIn(runner, click.target) }, 'Sign the runner in to GitHub') : null,
+      found && !found.error && !found.signedIn && !found.retrying ? h('button', { class: 'primary', onclick: click => runnerSignIn(runner, click.target) }, 'Sign the runner in to GitHub') : null,
       found && found.signedIn ? h('button', { onclick: click => guard(click.target, async () => {
         if (!(await ask(`Sign ${runner.name} out of GitHub? Its Scheduled Tasks will stop working until it is signed in again.`, 'Sign out'))) return;
         await api('runnerCall', { id: runner.id, op: 'logout', body: {} });

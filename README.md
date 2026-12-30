@@ -367,7 +367,7 @@ Put the runner behind HTTPS. AEMU refuses to pair with a runner on the internet 
 2. Enter a name and the runner's address.
 3. Click **Generate**. AEMU shows a secret, which stays with AEMU, and a line starting with `AEMU_SECRET_HASH=`. Put that line in the runner's `.env` file, or in its Environment Variables on Coolify, and start or restart the runner.
 4. Click **Pair**.
-5. Click **Sign the runner in to GitHub**. AEMU shows a code; enter it on GitHub. The runner gets its own sign-in. Your computer's sign-in is never copied to it.
+5. Click **Sign the runner in to GitHub**. AEMU shows a code; enter it on GitHub. The runner gets its own sign-in. Your computer's sign-in is never copied to it. The sign-in is kept through restarts, redeploys and times when GitHub cannot be reached; the runner keeps trying and carries on by itself. It only ends if GitHub cancels it, and the runner's card and Monitor then say when and why. GitHub keeps at most ten AEMU sign-ins for each person and cancels the one used longest ago when there are more, so signing out where you no longer use AEMU frees one.
 
 The runner only ever holds the hash, which cannot be turned back into the secret. Nobody can pair without the secret or a device key. Each address gets 5 pairing tries a minute; 10 wrong tries block that address for 15 minutes, and doing it again within 24 hours blocks it for 6 hours. Other addresses and paired devices are not affected, and the Monitor can lift a block. A runner with no secret set still prints a one-time pairing code in its log, as before.
 

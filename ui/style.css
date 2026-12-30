@@ -344,3 +344,11 @@ dialog#live-add.wide[open] { display: flex; flex-direction: column; gap: 10px; }
 .pc-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
 .pc-arrow { font-size: 12px; padding: 1px 6px; border-radius: 9px; background: #2a3142; color: var(--text); }
 #menu.owners button.pc { display: flex; align-items: center; gap: 10px; }
+.danger-zone { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--bad); border-radius: 8px; background: rgba(229, 96, 94, 0.07); }
+.danger-zone > strong { display: block; margin-bottom: 6px; color: var(--bad); }
+.danger-zone .spread { margin: 0; gap: 14px; }
+.danger-zone button { flex: none; }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button.danger:hover:not(:disabled) { background: var(--bad); color: #fff; }
+#ask.danger { border-color: var(--bad); }
+#ask.danger #ask-yes { background: var(--bad); border-color: var(--bad); }

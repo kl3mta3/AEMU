@@ -210,6 +210,7 @@ function ask(message, yes, extra) {
   const select = $('ask-select');
   $('ask-text').textContent = message;
   $('ask-yes').textContent = yes || 'Continue';
+  dialog.classList.toggle('danger', !!(extra && extra.danger));
   input.hidden = !(extra && extra.input !== undefined);
   select.hidden = !(extra && extra.options);
   if (!input.hidden) input.value = extra.input;

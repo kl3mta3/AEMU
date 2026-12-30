@@ -82,7 +82,7 @@ function drawMonitor(view) {
     view.error ? h('p', { class: 'error' }, `Could not reach the runner just now: ${view.error}`) : null,
     h('p', { class: 'runner-status' },
       h('span', { class: 'good' }, 'Online'), ` · ${runner.url} · version ${about.version} · `,
-      about.signedIn ? `GitHub: signed in as ${about.user ? about.user.login : 'someone'}` : h('span', { class: 'bad' }, 'GitHub: not signed in'),
+      about.signedIn ? `GitHub: signed in as ${about.user ? about.user.login : 'someone'}` : runnerSignedOut(about),
       ` · pairing by ${about.pairing === 'secret' ? 'secret' : 'log code'}`
     ),
 
@@ -210,9 +210,16 @@ function drawMonitor(view) {
       h('span', null, h('strong', null, item.ip), h('span', { class: 'muted' }, ` · ${item.long ? 'blocked for 6 hours' : 'blocked for 15 minutes'}, until ${new Date(item.until).toLocaleTimeString()}`)),
       owner ? h('button', { onclick: click => view.act(click.target, () => view.call('blockClear', { ip: item.ip })) }, 'Unblock') : null
     )))),
-    owner ? h('div', { class: 'spread' },
-      h('span', null, about.pairing === 'secret' ? 'Secret: set. New computers need it to pair.' : 'Secret: not set. This runner pairs with a code from its log.'),
-      h('button', { onclick: click => runnerRefreshSecret(runner, click.target, () => view.load(false)) }, about.pairing === 'secret' ? 'Refresh the secret' : 'Give it a secret')
+    owner && about.pairing !== 'secret' ? h('div', { class: 'spread' },
+      h('span', null, 'Secret: not set. This runner pairs with a code from its log.'),
+      h('button', { onclick: click => runnerRefreshSecret(runner, click.target, () => view.load(false), about) }, 'Give it a secret')
+    ) : null,
+    owner && about.pairing === 'secret' ? h('div', { class: 'danger-zone', role: 'group', 'aria-label': 'Danger zone' },
+      h('strong', null, 'Danger zone'),
+      h('div', { class: 'spread' },
+        h('span', null, 'Secret: set. New computers need it to pair. Refreshing it stops the old one working; devices that are already paired stay paired.'),
+        h('button', { class: 'danger', onclick: click => runnerRefreshSecret(runner, click.target, () => view.load(false), about) }, 'Refresh the secret')
+      )
     ) : null
   );
 }
