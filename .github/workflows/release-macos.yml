@@ -15,6 +15,13 @@ on:
         description: Send a Mac App Store build to TestFlight
         type: boolean
         default: false
+      machine:
+        description: Machine to build on (pick the Intel Mac if the build waits and gets cancelled)
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
 
 permissions:
   contents: write
@@ -26,7 +33,7 @@ concurrency:
 jobs:
   mac:
     name: Build for Mac
-    runs-on: macos-latest
+    runs-on: ${{ inputs.machine || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - name: Check out
@@ -176,7 +183,7 @@ jobs:
   testflight:
     name: Send to TestFlight
     if: ${{ inputs.testflight }}
-    runs-on: macos-latest
+    runs-on: ${{ inputs.machine || 'macos-latest' }}
     timeout-minutes: 60
     env:
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}

@@ -364,6 +364,7 @@ Four workflows in `.github/workflows` build and test AEMU on GitHub's machines. 
 - Without Apple signing secrets the build is not checked by Apple, and macOS blocks it the first time it is opened. The release notes then tell people to allow it in System Settings, Privacy & Security.
 - To have it signed, add the repository secrets `APPLE_CERTIFICATE` (a Developer ID Application certificate, exported as `.p12` and base64 encoded), `APPLE_CERTIFICATE_PASSWORD` and `APPLE_SIGNING_IDENTITY`. To have Apple check it as well, also add `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`.
 - Run the Windows build with the release box ticked first, so the release exists.
+- **Machine to build on** is normally `macos-latest`. If a run waits 15 minutes and is cancelled without starting, GitHub had no Mac free; run it again later or pick `macos-15-intel`, which builds the same universal app more slowly.
 - Tick **Send a Mac App Store build to TestFlight** to also build the sandboxed App Store version and upload it. This is a second job; the `.dmg` is built as before.
   - It needs the secrets `APPLE_API_ISSUER`, `APPLE_API_KEY_ID`, `APPLE_API_PRIVATE_KEY` and `APPLE_TEAM_ID`: the same App Store Connect key and team the iPhone build uses.
   - The bundle ID is `app.aemu.ios`, so the build lands on the same app record as the iPhone app. Set the repository variable `MAC_BUNDLE_ID` to use another.
