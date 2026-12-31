@@ -97,7 +97,7 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .good { color: var(--good); }
 .bad { color: var(--bad); }
 .window-mode header, .window-mode #signin, .window-mode #work { display: none !important; }
-@media (max-width: 1000px) { #schedule-view { grid-template-columns: 1fr; overflow: auto; } #schedule-view > .card { overflow: visible; } #schedule-body .grid { overflow: visible; } }
+@media (max-width: 1000px) { #schedule-view { grid-template-columns: 1fr; grid-auto-rows: minmax(max-content, auto); overflow: auto; } #schedule-view > .card { overflow: visible; } #schedule-body .grid { overflow: visible; } }
 .node.runner { border-color: #3a4a6b; background: #121826; }
 .nodes.nested { margin: 8px 0 0 14px; padding-left: 12px; border-left: 2px solid #3a4a6b; gap: 6px; }
 .nodes.nested .node { font-size: 13px; }

@@ -158,6 +158,8 @@ label.check { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-
 @media (max-width: 1000px) {
   main { grid-template-columns: 1fr; overflow: auto; }
   main > .card { overflow: visible; }
+  #sessions-view { grid-auto-rows: minmax(max-content, auto); }
+  #repo-side { overflow: auto; }
   #repo-list { max-height: 240px; }
 }
 
