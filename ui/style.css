@@ -216,14 +216,16 @@ label.check > input { display: inline-block; width: auto; margin: 0; flex: none;
 #picker-links .quiet { padding: 0; }
 #work > #new-repo, #work > #add-org, #work > #repo-error { margin: 8px 14px 0; }
 #run-filter { max-width: 200px; }
+#run-status { max-width: 150px; }
 #unpushed-note { margin-top: 0; }
 #repo-view { grid-template-columns: 340px minmax(0, 1fr); }
 #repo-side { padding: 12px; }
 .menubar { display: flex; gap: 6px; margin-bottom: 10px; }
 .menubar button { flex: 1; }
-#menu { position: fixed; z-index: 20; min-width: 240px; display: flex; flex-direction: column; background: #1b1f28; border: 1px solid #3a4252; border-radius: 8px; padding: 5px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
-#menu button { text-align: left; background: none; border: 0; padding: 7px 10px; border-radius: 5px; }
-#menu button:hover:not(:disabled), #menu button:focus-visible { background: #263047; }
+#menu, #submenu { position: fixed; z-index: 20; min-width: 240px; display: flex; flex-direction: column; background: #1b1f28; border: 1px solid #3a4252; border-radius: 8px; padding: 5px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
+#submenu { z-index: 21; }
+#menu button, #submenu button { text-align: left; background: none; border: 0; padding: 7px 10px; border-radius: 5px; }
+#menu button:hover:not(:disabled), #menu button:focus-visible, #submenu button:hover:not(:disabled), #submenu button:focus-visible { background: #263047; }
 #menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
 #repo-empty button { margin: 0 6px 6px 0; }
 #repo-body, #changes-pane, #history-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }

@@ -43,7 +43,7 @@ The number is in base (Linux) minutes. Other machines use them up faster: **Cost
 
 ## The tray icon
 
-Minimizing AEMU sends it to the icons next to the clock. Hold the mouse over the icon to see how many runs are running and done for the selected repository. Click the icon to open AEMU again. Right-click it for **Open AEMU** and **Close AEMU**.
+Closing AEMU with the X, or minimizing it, sends it to the icons next to the clock, where it keeps running: Scheduled Tasks, notifications and phone connections carry on. Opening AEMU again brings back the copy that is running. Hold the mouse over the icon to see how many runs are running and done for the selected repository. Click the icon to open AEMU again. Right-click it for **Open AEMU** and **Close AEMU**. **Close AEMU** is what stops it completely.
 
 ## What AEMU can reach
 
@@ -57,8 +57,8 @@ After signing in, AEMU can use every repository and organization your GitHub acc
 
 Two buttons sit under the AEMU title: **Sessions** and **Repo**. Below them are three dropdowns that stay the same on both:
 
-- **Organization:** an organization, or **Personal Account (No Organization)** for your own repositories. Right-click an organization in the list to hide it; **View hidden** at the bottom of the list shows the hidden ones so you can pick one or right-click it to bring it back.
-- **Repository:** the repository to work in. Right-click a repository to hide it from the list, and use **View hidden** at the bottom the same way. Hiding only tidies the list on this PC; nothing changes on GitHub. Right-click also offers **Star**: starred repositories stay at the top of the list, whichever organization is chosen, with their organization's name beside them. Picking one switches the Organization to match. **(Show all)**, the first entry, shows the runs and builds of every repository in the list together, newest first, each marked with its repository; hidden repositories are left out. In that view the **Action** list holds every repository's actions, grouped by repository: choose one and AEMU sets up Start for that repository while the list of runs stays combined. The combined list holds the newest 100 runs, up to 10 from each repository, and re-reads everything every two minutes, or every few seconds for repositories that have a run in progress.
+- **Organization:** an organization, or **Personal Account (No Organization)** for your own repositories. Right-click an organization in the list to star it, which keeps it at the top, or to hide it; **View hidden** at the bottom of the list shows the hidden ones so you can pick one or right-click it to bring it back.
+- **Repository:** the repository to work in. Right-click a repository to hide it from the list, and use **View hidden** at the bottom the same way. Hiding only tidies the list on this PC; nothing changes on GitHub. Right-click also offers **Star**: starred repositories stay at the top of the list, whichever organization is chosen, with their organization's name beside them. Picking one switches the Organization to match. Two entries at the top show many repositories together, newest runs first, each marked with its repository: **(Show all - this account)** for the chosen organization, and **(Show all - all orgs)** for your personal account and every organization. Hidden repositories and organizations are left out. In that view the **Action** list holds every repository's actions, grouped by repository: choose one and AEMU sets up Start for that repository while the list of runs stays combined. The combined list holds the newest 100 runs, up to 10 from each repository, and re-reads every two minutes, or every few seconds for repositories that have a run in progress. With more than about 25 repositories, quiet ones are re-read less often, to stay inside GitHub's hourly limit; **Refresh** reads them all at once.
 - **Branch:** the branch to run on or work on.
 
 **Sessions** is where you start machines and actions and download what they produce. **Repo** is where you work on the repository's files from your PC.
@@ -489,7 +489,7 @@ AEMU checks GitHub for a newer release when it starts and once a day. When there
 
 Updates are signed. The public half of the key is in `src-tauri/tauri.conf.json`; the private half must be the repository secret `TAURI_SIGNING_PRIVATE_KEY`, and must never be committed. If that key is lost, copies already installed cannot be updated and have to be reinstalled by hand, so keep a copy of it somewhere safe. `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is only needed if the key was made with a password.
 
-A build made on your own computer with `npm run build` is version `0.1.1` and has no update files, so it is always offered the newest release.
+A build made on your own computer with `npm run build` is version `0.1.2` and has no update files, so it is always offered the newest release.
 
 ## Console
 
@@ -562,7 +562,8 @@ Right-click a run for its actions: open its screen, download or show its builds,
 
 The **Runs and builds** panel lists recent runs for the selected repository and shows whether each one is waiting, running, finished or failed.
 
-- Use the dropdown next to **Downloads folder** to show the runs of one action only.
+- Use the first dropdown at the top of the panel to show the runs of one action only.
+- Use the dropdown beside it to show only **Queued**, **Running**, **Succeeded**, **Cancelled** or **Failed** runs. It searches GitHub too, so older runs that are not in the recent list also show. Queued includes runs waiting for approval, and Failed includes runs that timed out or could not start. It works with both **Show all** choices.
 - Click **Download build** on a run to save what it produced. A run with several builds shows **Builds** instead: it opens a list with a **Download** button for each one and **Download all** at the top.
 - Tick **Download builds automatically when a run finishes**, above **Start**, to have AEMU save them by itself while it is open or in the tray.
 - Click **Downloads folder** to open where they are saved: the `AEMU` folder inside your Downloads folder.

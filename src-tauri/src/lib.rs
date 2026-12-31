@@ -157,7 +157,19 @@ pub fn run() {
     let core = Arc::new(if trial { Core::new(Store::memory(), true) } else { Core::new(Store::desktop(), false) });
     core.attach();
     let managed = core.clone();
-    tauri::Builder::default()
+    let closing = core.clone();
+    let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    let builder = if trial && !std::env::args().any(|arg| arg == "--single") {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|arg| arg == "--autostart") {
+                show(app);
+            }
+        }))
+    };
+    builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(managed)
@@ -187,17 +199,37 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(move |window, event| {
             #[cfg(desktop)]
-            if let tauri::WindowEvent::Resized(_) = event {
-                if window.is_minimized().unwrap_or(false) {
-                    let _ = window.hide();
+            {
+                use tauri::Manager;
+                match event {
+                    tauri::WindowEvent::Resized(_) if window.is_minimized().unwrap_or(false) => {
+                        let _ = window.hide();
+                    }
+                    tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" && window.app_handle().tray_by_id("main").is_some() => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        if closing.db.setting("trayTold") != Some(serde_json::json!(true)) {
+                            let _ = closing.db.set_setting("trayTold", &serde_json::json!(true));
+                            closing.tray_note("AEMU is still running", "Click its tray icon to open it again. Right-click the icon and choose Close AEMU to stop it.");
+                        }
+                    }
+                    _ => {}
                 }
             }
             #[cfg(not(desktop))]
-            let _ = (window, event);
+            let _ = (window, event, &closing);
         })
         .invoke_handler(tauri::generate_handler![api, tray, open_window, changed, update::update_check, update::update_install])
-        .run(tauri::generate_context!())
-        .expect("error while running AEMU");
+        .build(tauri::generate_context!())
+        .expect("error while running AEMU")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
 }

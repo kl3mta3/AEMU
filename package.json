@@ -1,6 +1,6 @@
 {
     "name": "aemu",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Start and watch iOS simulator sessions on GitHub Actions runners",
     "private": true,
     "scripts": {

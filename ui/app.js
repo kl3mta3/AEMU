@@ -76,6 +76,10 @@ const app = {
   tab: 'sessions',
   branch: null,
   filter: '',
+  status: '',
+  more: null,
+  allOrgs: false,
+  allRound: 0,
   local: null,
   sub: 'changes',
   sel: null,
@@ -354,9 +358,9 @@ async function copyCode() {
   }
 }
 
-function ownerHidden() {
+function keptList(key) {
   try {
-    const all = JSON.parse(localStorage.getItem('aemu-hidden-orgs') || '{}');
+    const all = JSON.parse(localStorage.getItem(key) || '{}');
     const mine = all[app.state.user.login];
     return Array.isArray(mine) ? mine : [];
   } catch (error) {
@@ -364,15 +368,37 @@ function ownerHidden() {
   }
 }
 
-function ownerHide(owner, hide) {
+function keepIn(key, name, on) {
   let all = {};
   try {
-    all = JSON.parse(localStorage.getItem('aemu-hidden-orgs') || '{}') || {};
+    all = JSON.parse(localStorage.getItem(key) || '{}') || {};
   } catch (error) {}
-  const mine = ownerHidden().filter(name => name !== owner);
-  if (hide) mine.push(owner);
+  const mine = keptList(key).filter(each => each !== name);
+  if (on) mine.push(name);
   all[app.state.user.login] = mine;
-  localStorage.setItem('aemu-hidden-orgs', JSON.stringify(all));
+  localStorage.setItem(key, JSON.stringify(all));
+}
+
+const ownerHidden = () => keptList('aemu-hidden-orgs');
+const ownerHide = (owner, hide) => keepIn('aemu-hidden-orgs', owner, hide);
+const ownerStarred = () => keptList('aemu-starred-orgs');
+const ownerStar = (owner, star) => keepIn('aemu-starred-orgs', owner, star);
+const repoHidden = () => keptList('aemu-hidden-repos');
+const repoHide = (full, hide) => keepIn('aemu-hidden-repos', full, hide);
+const repoStarred = () => keptList('aemu-starred-repos');
+const repoStar = (full, star) => keepIn('aemu-starred-repos', full, star);
+
+function menuUnder(menu, button, keep) {
+  menu.hidden = false;
+  const box = button.getBoundingClientRect();
+  menu.style.minWidth = `${box.width}px`;
+  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(box.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
+  if (keep !== null) menu.scrollTop = keep;
+  else {
+    const current = menu.querySelector('button.selected');
+    if (current) current.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 function ownerSync() {
@@ -397,31 +423,44 @@ function ownerOpen(keep) {
   const menu = $('menu');
   const button = $('owner-button');
   if (!keep && !menu.hidden && menu.dataset.name === 'owners') return closeMenu();
+  const scrolled = keep && !menu.hidden && menu.dataset.name === 'owners' ? menu.scrollTop : null;
   closeMenu();
   const select = $('owner-filter');
   const me = app.state.user.login;
   const hidden = ownerHidden();
-  const names = [...select.options].filter(option => option.value);
+  const starred = ownerStarred();
+  const names = [...select.options].filter(option => option.value).sort((a, b) => Number(starred.includes(b.value)) - Number(starred.includes(a.value)));
   const gone = names.filter(option => option.value !== me && hidden.includes(option.value));
   const rows = names.filter(option => app.ownerShowHidden || !gone.includes(option)).map(option => {
     const isHidden = gone.includes(option);
+    const isStar = starred.includes(option.value);
+    const short = option.value === me ? 'Personal Account' : option.value;
     const row = h('button', {
       role: 'menuitem',
       class: [option.value === select.value ? 'selected' : '', isHidden ? 'dim' : ''].filter(Boolean).join(' '),
-      title: option.value === me ? '' : (isHidden ? 'Right-click to show it in this list again' : 'Right-click to hide it from this list'),
+      title: option.value === me ? 'Right-click to star it' : 'Right-click to star it or hide it',
       onclick: () => { closeMenu(); ownerPick(option.value); }
-    }, isHidden ? `${option.textContent} (hidden)` : option.textContent);
-    row.addEventListener('contextmenu', event => {
-      if (option.value === me) {
-        event.preventDefault();
-        return;
-      }
-      popMenu(event, [[isHidden ? `Show ${option.value} in this list` : `Hide ${option.value} from this list`, () => {
+    }, isStar ? h('span', { class: 'star', 'aria-label': 'Starred' }, '\u2605') : null, option.textContent, isHidden ? ' (hidden)' : null);
+    row.addEventListener('contextmenu', event => popMenu(event, [
+      [isStar ? `Remove the star from ${short}` : `Star ${short} to keep it at the top`, () => {
+        ownerStar(option.value, !isStar);
+        ownerOpen(true);
+      }],
+      option.value !== me && [isHidden ? `Show ${short} in this list` : `Hide ${short} from this list`, () => {
         ownerHide(option.value, !isHidden);
-        if (!isHidden && select.value === option.value) ownerPick(me);
-        setTimeout(() => ownerOpen(true), 0);
-      }]]);
-    });
+        if (app.allOrgs) {
+          if (!isHidden && select.value === option.value) {
+            select.value = me;
+            ownerSync();
+            renderRepos();
+            loadMinutes();
+            remember();
+          }
+          allChanged();
+        } else if (!isHidden && select.value === option.value) ownerPick(me);
+        ownerOpen(true);
+      }]
+    ], true));
     return row;
   });
   const toggle = h('button', {
@@ -434,61 +473,25 @@ function ownerOpen(keep) {
   menu.dataset.name = 'owners';
   menu.classList.add('owners');
   fill(menu, rows, h('hr'), toggle);
-  menu.hidden = false;
-  const box = button.getBoundingClientRect();
-  menu.style.minWidth = `${box.width}px`;
-  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${Math.max(8, Math.min(box.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
-}
-
-function repoHidden() {
-  try {
-    const all = JSON.parse(localStorage.getItem('aemu-hidden-repos') || '{}');
-    const mine = all[app.state.user.login];
-    return Array.isArray(mine) ? mine : [];
-  } catch (error) {
-    return [];
-  }
-}
-
-function repoHide(full, hide) {
-  let all = {};
-  try {
-    all = JSON.parse(localStorage.getItem('aemu-hidden-repos') || '{}') || {};
-  } catch (error) {}
-  const mine = repoHidden().filter(name => name !== full);
-  if (hide) mine.push(full);
-  all[app.state.user.login] = mine;
-  localStorage.setItem('aemu-hidden-repos', JSON.stringify(all));
+  menuUnder(menu, button, scrolled);
 }
 
 const ALL_REPOS = '@all';
-
-function repoStarred() {
-  try {
-    const all = JSON.parse(localStorage.getItem('aemu-starred-repos') || '{}');
-    const mine = all[app.state.user.login];
-    return Array.isArray(mine) ? mine : [];
-  } catch (error) {
-    return [];
-  }
-}
-
-function repoStar(full, star) {
-  let all = {};
-  try {
-    all = JSON.parse(localStorage.getItem('aemu-starred-repos') || '{}') || {};
-  } catch (error) {}
-  const mine = repoStarred().filter(name => name !== full);
-  if (star) mine.push(full);
-  all[app.state.user.login] = mine;
-  localStorage.setItem('aemu-starred-repos', JSON.stringify(all));
-}
+const ALL_ORGS = '@orgs';
 
 function allRepos() {
   const owner = $('owner-filter').value;
   const hidden = repoHidden();
-  return (app.repos || []).filter(repo => repo.owner === owner && !hidden.includes(repo.full) && !/\.wiki$/i.test(repo.full)).map(repo => repo.full);
+  const away = app.allOrgs ? ownerHidden().filter(name => name !== app.state.user.login) : [];
+  return (app.repos || [])
+    .filter(repo => (app.allOrgs ? !away.includes(repo.owner) : repo.owner === owner) && !hidden.includes(repo.full) && !/\.wiki$/i.test(repo.full))
+    .sort((a, b) => (app.allOrgs ? String(b.pushed || '').localeCompare(String(a.pushed || '')) : 0))
+    .map(repo => repo.full);
+}
+
+function allChanged() {
+  loadRuns().catch(error => toast(error.message, true));
+  loadFlowsAll().catch(() => {});
 }
 
 function starredElsewhere() {
@@ -517,7 +520,7 @@ function repoSync() {
 function repoPick(full) {
   const select = $('repo-select');
   if (select.value === full) return repoSync();
-  const other = full && full !== ALL_REPOS && starredElsewhere().find(repo => repo.full === full);
+  const other = full && full !== ALL_REPOS && full !== ALL_ORGS && starredElsewhere().find(repo => repo.full === full);
   if (other) return void pcPick(other).catch(error => toast(error.message, true));
   select.value = full;
   select.dispatchEvent(new Event('change'));
@@ -528,12 +531,13 @@ function repoOpen(keep) {
   const menu = $('menu');
   const button = $('repo-button');
   if (!keep && !menu.hidden && menu.dataset.name === 'repos') return closeMenu();
+  const scrolled = keep && !menu.hidden && menu.dataset.name === 'repos' ? menu.scrollTop : null;
   closeMenu();
   const select = $('repo-select');
   const hidden = repoHidden();
   const starred = repoStarred();
-  const every = [...select.options].find(option => option.value === ALL_REPOS);
-  const names = [...select.options].filter(option => option.value && option.value !== ALL_REPOS).map(option => ({ value: option.value, text: option.textContent }));
+  const every = [...select.options].filter(option => option.value === ALL_REPOS || option.value === ALL_ORGS);
+  const names = [...select.options].filter(option => option.value && !every.includes(option)).map(option => ({ value: option.value, text: option.textContent }));
   for (const repo of starredElsewhere()) names.push({ value: repo.full, text: `${repo.name}${repo.private ? '  (private)' : ''}` });
   names.sort((a, b) => Number(starred.includes(b.value)) - Number(starred.includes(a.value)) || (starred.includes(a.value) ? a.text.localeCompare(b.text) : 0));
   const gone = names.filter(option => hidden.includes(option.value));
@@ -551,26 +555,29 @@ function repoOpen(keep) {
       popMenu(event, [
         [isStar ? `Remove the star from ${short}` : `Star ${short} to keep it at the top in every organization`, () => {
           repoStar(option.value, !isStar);
-          setTimeout(() => repoOpen(true), 0);
+          repoOpen(true);
         }],
         [isHidden ? `Show ${short} in this list` : `Hide ${short} from this list`, () => {
           repoHide(option.value, !isHidden);
           if (!isHidden && select.value === option.value) repoPick('');
-          else if (app.all) loadRuns().catch(() => {});
-          setTimeout(() => repoOpen(true), 0);
+          else if (app.all) allChanged();
+          repoOpen(true);
         }]
-      ]);
+      ], true);
     });
     return row;
   });
-  if (every) {
+  const blank = !rows.length;
+  if (every.length) {
     rows.unshift(
-      h('button', {
+      ...every.map(option => h('button', {
         role: 'menuitem',
-        class: select.value === ALL_REPOS ? 'selected all' : 'all',
-        title: 'Shows the runs, builds and actions of every repository in this organization together',
-        onclick: () => { closeMenu(); repoPick(ALL_REPOS); }
-      }, every.textContent),
+        class: select.value === option.value ? 'selected all' : 'all',
+        title: option.value === ALL_ORGS
+          ? 'Shows the runs, builds and actions of every repository in every organization together. Hidden organizations and repositories are left out.'
+          : 'Shows the runs, builds and actions of every repository in this organization together. Hidden repositories are left out.',
+        onclick: () => { closeMenu(); repoPick(option.value); }
+      }, option.textContent)),
       h('hr')
     );
   }
@@ -583,14 +590,8 @@ function repoOpen(keep) {
   if (!gone.length) app.repoShowHidden = false;
   menu.dataset.name = 'repos';
   menu.classList.add('owners');
-  fill(menu, rows.length ? rows : h('button', { role: 'menuitem', disabled: true }, 'Every repository here is hidden'), h('hr'), toggle);
-  menu.hidden = false;
-  const box = button.getBoundingClientRect();
-  menu.style.minWidth = `${box.width}px`;
-  menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${Math.max(8, Math.min(box.bottom + 4, window.innerHeight - menu.offsetHeight - 8))}px`;
-  const current = menu.querySelector('button.selected');
-  if (current) current.scrollIntoView({ block: 'nearest' });
+  fill(menu, rows, blank ? h('button', { role: 'menuitem', disabled: true }, gone.length ? 'Every repository here is hidden' : 'No repositories here') : null, h('hr'), toggle);
+  menuUnder(menu, button, scrolled);
 }
 
 async function loadRepos() {
@@ -634,8 +635,11 @@ async function loadRepos() {
   ownerSync();
   renderRepos();
   loadMinutes();
-  if (last.all && allRepos().length) {
-    enterAll();
+  app.allOrgs = !!last.allOrgs;
+  const reopen = last.all && allRepos().length;
+  app.allOrgs = false;
+  if (reopen) {
+    enterAll(!!last.allOrgs);
   } else if (last.repo && app.repos.some(repo => repo.full === last.repo && repo.owner === $('owner-filter').value)) {
     $('repo-select').value = last.repo;
     repoSync();
@@ -710,16 +714,18 @@ function remember() {
   if (!app.repos || !app.state || !app.state.user) return;
   const last = lastPicks();
   const branch = app.branch || (last.repo === app.repo ? last.branch : '') || '';
-  localStorage.setItem('aemu-last', JSON.stringify({ login: app.state.user.login, owner: $('owner-filter').value, repo: app.all ? '' : app.repo || '', all: !!app.all, branch }));
+  localStorage.setItem('aemu-last', JSON.stringify({ login: app.state.user.login, owner: $('owner-filter').value, repo: app.all ? '' : app.repo || '', all: !!app.all, allOrgs: !!app.allOrgs, branch }));
 }
 
 function renderRepos() {
   const owner = $('owner-filter').value;
   const list = (app.repos || []).filter(repo => repo.owner === owner).sort((a, b) => a.name.localeCompare(b.name));
+  const several = new Set((app.repos || []).map(repo => repo.owner)).size > 1;
   const empty = app.appMode ? 'Not connected yet: use the link below' : 'No repositories here';
   fill($('repo-select'),
     h('option', { value: '' }, list.length ? 'Choose a repository' : empty),
-    list.length ? h('option', { value: ALL_REPOS, selected: !!app.all }, '(Show all)') : null,
+    list.length ? h('option', { value: ALL_REPOS, selected: !!app.all && !app.allOrgs }, '(Show all - this account)') : null,
+    several ? h('option', { value: ALL_ORGS, selected: !!app.allOrgs }, '(Show all - all orgs)') : null,
     list.map(repo => h('option', { value: repo.full, selected: !app.all && repo.full === app.repo }, `${repo.name}${repo.private ? '  (private)' : ''}`))
   );
   $('repo-select').disabled = !list.length;
@@ -746,6 +752,7 @@ function resetRepo(full) {
   app.commitSha = null;
   app.commit = null;
   app.commitFile = null;
+  if (!app.all) app.more = null;
   renderSession();
   renderRuns();
   renderRepo();
@@ -770,10 +777,12 @@ async function selectRepo(full, branch) {
   }
 }
 
-function enterAll() {
-  app.all = false;
+function enterAll(orgs) {
+  app.all = app.allOrgs = false;
   resetRepo(null);
   app.all = true;
+  app.allOrgs = !!orgs;
+  app.allRound = (app.allRound || 0) + 1;
   app.allRuns = new Map();
   app.allFlows = null;
   renderRepos();
@@ -785,7 +794,9 @@ function enterAll() {
 }
 
 function leaveAll() {
-  app.all = false;
+  app.all = app.allOrgs = false;
+  app.allRound = (app.allRound || 0) + 1;
+  app.more = null;
   app.allRuns = new Map();
   app.allFlows = null;
   app.runs = [];
@@ -795,11 +806,78 @@ function leaveAll() {
 }
 
 async function loadFlowsAll() {
+  const round = app.allRound;
   const list = allRepos();
-  const found = list.length ? await api('workflowsAll', { repos: list }) : {};
-  if (!app.all) return;
-  app.allFlows = new Map(Object.entries(found));
+  const found = new Map();
+  for (let at = 0; at < list.length; at += ALL_BATCH) {
+    for (const [repo, flows] of Object.entries(await api('workflowsAll', { repos: list.slice(at, at + ALL_BATCH) }))) found.set(repo, flows);
+    if (!app.all || app.allRound !== round) return;
+  }
+  if (!app.all || app.allRound !== round) return;
+  app.allFlows = found;
   renderSession();
+}
+
+const ALL_BATCH = 24;
+
+const RUN_STATES = [
+  ['queued', 'Queued', run => ['queued', 'waiting', 'pending', 'requested'].includes(run.status)],
+  ['running', 'Running', run => run.status === 'in_progress'],
+  ['succeeded', 'Succeeded', run => run.status === 'completed' && run.conclusion === 'success'],
+  ['cancelled', 'Cancelled', run => run.status === 'completed' && run.conclusion === 'cancelled'],
+  ['failed', 'Failed', run => run.status === 'completed' && ['failure', 'timed_out', 'startup_failure'].includes(run.conclusion)]
+];
+
+const newestFirst = (a, b) => String(b.created).localeCompare(String(a.created));
+
+function runState() {
+  return RUN_STATES.find(each => each[0] === app.status);
+}
+
+function shownRuns() {
+  const state = runState();
+  if (!state) return app.runs;
+  const recent = app.all ? [...app.allRuns.values()].flat() : app.runs;
+  const known = new Set(recent.map(run => run.id));
+  const wanted = app.all ? new Set(allRepos()) : null;
+  const older = (app.more && app.more.key === moreKey() ? app.more.runs : []).filter(run => !known.has(run.id) && (!wanted || wanted.has(run.repo)));
+  return [...recent, ...older].filter(state[2]).sort(newestFirst).slice(0, 100);
+}
+
+function moreKey() {
+  return [app.status, app.all ? `all ${app.allRound}` : app.repo, app.filter].join('|');
+}
+
+async function loadMore(force) {
+  if (!runState() || (!app.all && !app.repo)) return;
+  const key = moreKey();
+  const age = Date.now() < app.watchUntil ? 7000 : 60000;
+  if (!force && app.more && app.more.key === key && (app.more.busy || app.all || Date.now() - app.more.at < age)) return;
+  const old = app.more && app.more.key === key ? app.more.runs : [];
+  const more = { key, at: Date.now(), busy: true, runs: old };
+  app.more = more;
+  renderRuns();
+  try {
+    if (app.all) {
+      const list = allRepos();
+      const found = [];
+      for (let at = 0; at < list.length; at += ALL_BATCH) {
+        const result = await api('runsAll', { repos: list.slice(at, at + ALL_BATCH), status: app.status });
+        if (app.more !== more || moreKey() !== key) return;
+        found.push(...Object.values(result.runs).flat());
+        if (!old.length) more.runs = [...found];
+        renderRuns();
+      }
+      more.runs = found;
+    } else {
+      const found = await api('runs', { repo: app.repo, workflow: Number(app.filter) || 0, status: app.status });
+      if (app.more !== more || moreKey() !== key) return;
+      more.runs = found;
+    }
+  } finally {
+    more.busy = false;
+    if (app.more === more) renderRuns();
+  }
 }
 
 function tookRuns(runs) {
@@ -816,23 +894,52 @@ function tookRuns(runs) {
   );
 }
 
+function allTicks() {
+  const calls = allRepos().length * (2 + (runState() ? 1 + ({ queued: 4, failed: 3 }[app.status] || 1) : 0));
+  return Math.max(15, Math.ceil((calls * 3600) / 1500 / 8));
+}
+
+function allRecent() {
+  const since = Date.now() - 3 * 24 * 3600 * 1000;
+  return allRepos()
+    .map(repo => ({ repo, at: Math.max(0, ...(app.allRuns.get(repo) || []).map(run => Date.parse(run.created) || 0)) }))
+    .filter(each => each.at > since)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 15)
+    .map(each => each.repo);
+}
+
 async function loadRunsAll(only) {
+  const round = app.allRound;
   const wanted = allRepos();
   const list = only ? only.filter(repo => wanted.includes(repo)) : wanted;
-  if (!only) app.allLoading = app.allRuns.size === 0;
+  const current = () => app.all && app.allRound === round;
+  if (!only) {
+    app.allLoading = app.allRuns.size === 0;
+    app.allRead = 0;
+  }
   if (app.allLoading) renderRuns();
   try {
-    const result = list.length ? await api('runsAll', { repos: list }) : { runs: {}, failed: {} };
-    if (!app.all) return;
-    for (const [repo, runs] of Object.entries(result.runs)) app.allRuns.set(repo, runs);
-    for (const repo of [...app.allRuns.keys()]) if (!wanted.includes(repo)) app.allRuns.delete(repo);
-    if (!only) app.allFailed = Object.keys(result.failed).length;
-    const runs = [...app.allRuns.values()].flat().sort((a, b) => String(b.created).localeCompare(String(a.created))).slice(0, 100);
-    await tookRuns(runs);
+    let at = 0;
+    do {
+      const part = list.slice(at, at + ALL_BATCH);
+      const result = part.length ? await api('runsAll', { repos: part }) : { runs: {}, failed: {} };
+      if (!current()) return;
+      for (const [repo, runs] of Object.entries(result.runs)) app.allRuns.set(repo, runs);
+      const now = allRepos();
+      for (const repo of [...app.allRuns.keys()]) if (!now.includes(repo)) app.allRuns.delete(repo);
+      at += ALL_BATCH;
+      if (!only) app.allRead = Math.min(at, list.length);
+      await tookRuns([...app.allRuns.values()].flat().sort(newestFirst).slice(0, 100));
+      if (!current()) return;
+      renderRuns();
+    } while (at < list.length);
   } finally {
-    app.allLoading = false;
+    if (current() && !only) app.allLoading = false;
   }
-  if (app.all) renderRuns();
+  if (!current()) return;
+  renderRuns();
+  if (!only) await loadMore(true);
 }
 
 async function reloadRepo() {
@@ -1649,6 +1756,7 @@ async function loadRuns() {
   if (app.repo !== full || app.all) return;
   await tookRuns(runs);
   renderRuns();
+  await loadMore();
 }
 
 async function loadDetail(run) {
@@ -1740,7 +1848,7 @@ function runButton(run) {
 
 function drawBuilds() {
   const menu = $('menu');
-  const run = app.runs.find(item => `builds-${item.id}` === menu.dataset.name);
+  const run = shownRuns().find(item => `builds-${item.id}` === menu.dataset.name);
   if (!run) return closeMenu();
   const left = waiting(run);
   fill(menu,
@@ -1931,15 +2039,16 @@ async function rerunRun(run, failed) {
   setTimeout(() => loadRuns().catch(() => {}), 3000);
 }
 
-function popMenu(event, items) {
+function popMenu(event, items, over) {
   event.preventDefault();
   event.stopPropagation();
-  closeMenu();
-  const menu = $('menu');
+  if (over) closeSubmenu();
+  else closeMenu();
+  const menu = $(over ? 'submenu' : 'menu');
   menu.dataset.name = 'context';
   fill(menu, items.filter(item => item !== false).map(item =>
     item
-      ? h('button', { role: 'menuitem', disabled: !!item[2], onclick: () => { closeMenu(); guard(null, item[1]); } }, item[0])
+      ? h('button', { role: 'menuitem', disabled: !!item[2], onclick: () => { if (over) closeSubmenu(); else closeMenu(); guard(null, item[1]); } }, item[0])
       : h('hr')
   ));
   menu.hidden = false;
@@ -2050,16 +2159,25 @@ function renderRuns() {
   if (!$('menu').hidden && ($('menu').dataset.name || '').startsWith('builds-')) drawBuilds();
   const list = $('run-list');
   if (!app.repo && !app.all) return fill(list, h('li', { class: 'muted plain' }, 'Pick a repository to see its runs.'));
-  if (app.all && app.allLoading) return fill(list, h('li', { class: 'muted plain' }, `Reading the runs of ${allRepos().length} repositories`));
-  if (!app.runs.length) return fill(list, h('li', { class: 'muted plain' }, app.all ? 'No runs yet in any of these repositories.' : app.filter ? 'No runs of this action yet.' : 'No runs yet.'));
+  const shown = shownRuns();
+  const state = runState();
+  const total = app.all ? allRepos().length : 0;
+  const reading = app.all && app.allLoading
+    ? `Reading the runs of ${plural(total, 'repository').replace(/ys$/, 'ies')}${app.allRead ? ` (${app.allRead} done)` : ''}`
+    : state && app.more && app.more.busy && !shown.length ? `Looking for ${state[1].toLowerCase()} runs` : '';
+  if (!shown.length) {
+    const where = app.all ? ' in any of these repositories' : app.filter ? ' of this action' : '';
+    return fill(list, h('li', { class: 'muted plain' }, reading || (state ? `No ${state[1].toLowerCase()} runs${where}.` : `No runs${app.all ? ' yet' : ''}${where}${app.all ? '' : ' yet'}.`)));
+  }
   fill(list,
-    app.runs.map(run =>
+    reading ? h('li', { class: 'muted plain' }, reading) : null,
+    shown.map(run =>
       h('li', null,
         h('div', { class: 'run-head', onclick: () => toggleRun(run), oncontextmenu: event => runMenu(event, run) },
           dot(run),
           h('div', { class: 'run-title' },
             h('div', null, run.name),
-            h('div', { class: 'muted' }, `${app.all && run.repo ? `${run.repo.split('/').pop()} · ` : ''}${statusWord(run)} · ${run.workflow} · ${run.branch || ''} · ${ago(run.created)}`)
+            h('div', { class: 'muted' }, `${app.all && run.repo ? `${app.allOrgs ? run.repo : run.repo.split('/').pop()} · ` : ''}${statusWord(run)} · ${run.workflow} · ${run.branch || ''} · ${ago(run.created)}`)
           ),
           runButton(run),
           liveFor(run.id)
@@ -2722,7 +2840,12 @@ function menuItems(name) {
   ];
 }
 
+function closeSubmenu() {
+  $('submenu').hidden = true;
+}
+
 function closeMenu() {
+  closeSubmenu();
   $('menu').hidden = true;
   $('menu').classList.remove('builds', 'owners');
   $('menu').style.minWidth = '';
@@ -2757,11 +2880,17 @@ document.querySelectorAll('.menubar button').forEach(button => {
   });
 });
 $('menu').setAttribute('role', 'menu');
+$('submenu').setAttribute('role', 'menu');
+$('menu').addEventListener('scroll', closeSubmenu);
 document.addEventListener('click', event => {
+  if (event.target.closest('#submenu')) return;
+  closeSubmenu();
   if (!$('menu').hidden && !event.target.closest('#menu')) closeMenu();
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !$('menu').hidden) closeMenu();
+  if (event.key !== 'Escape') return;
+  if (!$('submenu').hidden) closeSubmenu();
+  else if (!$('menu').hidden) closeMenu();
 });
 $('tab-sessions').addEventListener('click', () => setTab('sessions'));
 $('tab-repo').addEventListener('click', () => setTab('repo'));
@@ -2875,8 +3004,8 @@ $('login-token').addEventListener('click', event =>
 $('owner-filter').addEventListener('change', () => { ownerSync(); if (app.all) leaveAll(); clearRepo(); renderRepos(); remember(); loadMinutes(); });
 if ($('owner-button')) $('owner-button').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); ownerOpen(); });
 $('repo-select').addEventListener('change', event => {
-  if (event.target.value === ALL_REPOS) {
-    enterAll();
+  if (event.target.value === ALL_REPOS || event.target.value === ALL_ORGS) {
+    enterAll(event.target.value === ALL_ORGS);
     repoSync();
     return;
   }
@@ -2947,6 +3076,12 @@ $('run-filter').addEventListener('change', event => {
   renderRuns();
   loadRuns().catch(error => toast(error.message, true));
 });
+fill($('run-status'), h('option', { value: '' }, 'All statuses'), RUN_STATES.map(([value, name]) => h('option', { value }, name)));
+$('run-status').addEventListener('change', event => {
+  app.status = event.target.value;
+  renderRuns();
+  loadMore(true).catch(error => toast(error.message, true));
+});
 $('template-artifacts').addEventListener('change', renderInputs);
 $('live-on').checked = localStorage.getItem('aemu-live') !== '0';
 $('fps').value = localStorage.getItem('aemu-fps') || '10';
@@ -2971,7 +3106,7 @@ for (const box of Object.keys(LIVE_BOXES)) {
 $('template-runner').addEventListener('change', renderCost);
 $('auto-download').checked = localStorage.getItem('aemu-auto-download') === '1';
 $('auto-download').addEventListener('change', event => localStorage.setItem('aemu-auto-download', event.target.checked ? '1' : '0'));
-$('refresh-runs').addEventListener('click', event => guard(event.target, loadRuns));
+$('refresh-runs').addEventListener('click', event => guard(event.target, async () => { await loadRuns(); if (!app.all) await loadMore(true); }));
 $('open-downloads').addEventListener('click', event => guard(event.target, () => api('reveal', {})));
 
 const drop = $('drop');
@@ -2998,8 +3133,9 @@ setInterval(() => {
   if (app.all) {
     const busy = new Set(app.runs.filter(run => run.status !== 'completed').map(run => run.repo));
     if (app.repo && Date.now() < app.watchUntil) busy.add(app.repo);
-    if (ticks % 15 === 0) loadRunsAll().catch(() => {});
-    else if (busy.size) loadRunsAll([...busy]).catch(() => {});
+    if (ticks % allTicks() === 0) loadRunsAll().catch(() => {});
+    else if (ticks % 15 === 0) loadRunsAll([...new Set([...busy, ...allRecent()])]).catch(() => {});
+    else if (busy.size && ticks % Math.ceil(busy.size / 2) === 0) loadRunsAll([...busy]).catch(() => {});
   } else if (active || Date.now() < app.watchUntil || ticks % 8 === 0) loadRuns().catch(() => {});
   if (app.tab === 'repo' && Date.now() - (app.pcFetched || 0) > 5 * 60 * 1000) loadPcRepos(true);
   if (ticks % 40 === 0) loadMinutes();

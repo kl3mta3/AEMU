@@ -1,6 +1,6 @@
 [package]
 name = "aemu"
-version = "0.1.1"
+version = "0.1.2"
 description = "Action Execution and Monitoring Utility"
 edition = "2021"
 
@@ -50,3 +50,6 @@ aes-gcm = "0.10"
 auto-launch = "0.5"
 tauri-plugin-notification = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
+
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
