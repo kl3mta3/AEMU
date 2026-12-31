@@ -432,23 +432,26 @@
     const outside = event => {
       if (!repoPick.contains(event.target)) repoShow(false);
     };
+    const leave = event => {
+      if (event.key !== 'Escape' || !repoPick.isConnected) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      repoShow(false);
+      repoButton.focus();
+    };
     const repoShow = open => {
       repoPanel.hidden = !open;
       repoButton.setAttribute('aria-expanded', String(open));
       document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', leave, true);
       if (!open) return;
       repoFind.value = '';
       drawRepos();
       document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('keydown', leave, true);
       repoFind.focus();
     };
     repoButton.addEventListener('click', () => repoShow(repoPanel.hidden));
-    repoPick.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || repoPanel.hidden) return;
-      event.stopPropagation();
-      repoShow(false);
-      repoButton.focus();
-    });
     for (const kind of ['input', 'change']) repoFind.addEventListener(kind, event => {
       event.stopPropagation();
       drawRepos();
@@ -793,6 +796,7 @@
     if (event.key !== 'Escape' || !isOpen()) return;
     if ($('ask') && $('ask').open) return;
     if ($('menu') && !$('menu').hidden) return;
+    if (document.querySelector('.settings-repo-panel:not([hidden])')) return;
     if ($('live') && !$('live').hidden) return;
     event.preventDefault();
     closeSettings();

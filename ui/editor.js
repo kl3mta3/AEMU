@@ -596,6 +596,7 @@ function renderTaskEditor(ed) {
   const days = h('div', { class: 'weekdays', hidden: !(task.repeat.on && task.repeat.kind === 'days') }, SHORT_DAYS.map((name, day) =>
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: task.repeat.days.includes(day), onchange: box => {
       task.repeat.days = box.target.checked ? [...new Set([...task.repeat.days, day])].sort() : task.repeat.days.filter(each => each !== day);
+      redraw();
     } }), name)
   ));
   return [

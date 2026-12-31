@@ -209,6 +209,7 @@ label.check > input { display: inline-block; width: auto; margin: 0; flex: none;
 #menu.owners button.dim { color: var(--muted, #8a93a6); font-style: italic; }
 #menu.owners button.toggle { color: var(--accent); }
 #menu.owners button .star { color: #e3b341; margin-right: 6px; }
+#menu.owners button .place { color: var(--muted, #8a93a6); }
 #menu.owners button.all { font-weight: 600; }
 #menu.owners button.toggle:disabled { color: var(--muted, #8a93a6); }
 #picker-links { justify-content: flex-end; gap: 14px; }

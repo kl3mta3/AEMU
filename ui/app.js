@@ -491,6 +491,18 @@ function allRepos() {
   return (app.repos || []).filter(repo => repo.owner === owner && !hidden.includes(repo.full)).map(repo => repo.full);
 }
 
+function starredElsewhere() {
+  const owner = $('owner-filter').value;
+  const starred = repoStarred();
+  return (app.repos || []).filter(repo => repo.owner !== owner && starred.includes(repo.full));
+}
+
+function starredPlace(full) {
+  const found = (app.repos || []).find(repo => repo.full === full);
+  const owner = found ? found.owner : full.split('/')[0];
+  return owner === app.state.user.login ? 'Personal Account' : owner;
+}
+
 function repoSync() {
   const button = $('repo-button');
   if (!button) return;
@@ -498,13 +510,15 @@ function repoSync() {
   const chosen = select.options[select.selectedIndex];
   fill(button, h('span', {}, chosen ? chosen.textContent : ''));
   button.hidden = false;
-  button.disabled = select.disabled || ![...select.options].some(option => option.value);
+  button.disabled = ![...select.options].some(option => option.value) && !(app.repos && app.state && app.state.user && starredElsewhere().length);
   select.classList.add('swapped');
 }
 
 function repoPick(full) {
   const select = $('repo-select');
   if (select.value === full) return repoSync();
+  const other = full && full !== ALL_REPOS && starredElsewhere().find(repo => repo.full === full);
+  if (other) return void pcPick(other).catch(error => toast(error.message, true));
   select.value = full;
   select.dispatchEvent(new Event('change'));
   repoSync();
@@ -519,8 +533,9 @@ function repoOpen(keep) {
   const hidden = repoHidden();
   const starred = repoStarred();
   const every = [...select.options].find(option => option.value === ALL_REPOS);
-  const names = [...select.options].filter(option => option.value && option.value !== ALL_REPOS);
-  names.sort((a, b) => Number(starred.includes(b.value)) - Number(starred.includes(a.value)));
+  const names = [...select.options].filter(option => option.value && option.value !== ALL_REPOS).map(option => ({ value: option.value, text: option.textContent }));
+  for (const repo of starredElsewhere()) names.push({ value: repo.full, text: `${repo.name}${repo.private ? '  (private)' : ''}` });
+  names.sort((a, b) => Number(starred.includes(b.value)) - Number(starred.includes(a.value)) || (starred.includes(a.value) ? a.text.localeCompare(b.text) : 0));
   const gone = names.filter(option => hidden.includes(option.value));
   const rows = names.filter(option => app.repoShowHidden || !gone.includes(option)).map(option => {
     const isHidden = gone.includes(option);
@@ -531,10 +546,10 @@ function repoOpen(keep) {
       class: [option.value === select.value ? 'selected' : '', isHidden ? 'dim' : ''].filter(Boolean).join(' '),
       title: 'Right-click to star it or hide it',
       onclick: () => { closeMenu(); repoPick(option.value); }
-    }, isStar ? h('span', { class: 'star', 'aria-label': 'Starred' }, '\u2605') : null, isHidden ? `${option.textContent} (hidden)` : option.textContent);
+    }, isStar ? h('span', { class: 'star', 'aria-label': 'Starred' }, '\u2605') : null, isStar ? [short, h('span', { class: 'place' }, ` (${starredPlace(option.value)})`), option.text.slice(short.length)] : option.text, isHidden ? ' (hidden)' : null);
     row.addEventListener('contextmenu', event => {
       popMenu(event, [
-        [isStar ? `Remove the star from ${short}` : `Star ${short} to keep it at the top`, () => {
+        [isStar ? `Remove the star from ${short}` : `Star ${short} to keep it at the top in every organization`, () => {
           repoStar(option.value, !isStar);
           setTimeout(() => repoOpen(true), 0);
         }],
@@ -553,7 +568,7 @@ function repoOpen(keep) {
       h('button', {
         role: 'menuitem',
         class: select.value === ALL_REPOS ? 'selected all' : 'all',
-        title: 'Shows the runs, builds and actions of every repository in this list together',
+        title: 'Shows the runs, builds and actions of every repository in this organization together',
         onclick: () => { closeMenu(); repoPick(ALL_REPOS); }
       }, every.textContent),
       h('hr')
