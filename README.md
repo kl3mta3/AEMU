@@ -112,7 +112,7 @@ There are three ways:
 
 ## Create an action
 
-**Create action**, under the Action list on Sessions, opens the action builder in its own window. You build an action from steps, the same way a Scheduled Task is built from events, and AEMU writes the action file and adds it to the repository. **Edit action**, beside it, opens the action chosen in the list in the same builder.
+**Create action**, at the top of the window to the left of the Sessions tab, opens the action builder in its own window. You build an action from steps, the same way a Scheduled Task is built from events, and AEMU writes the action file and adds it to the repository. **Edit action**, beside it, opens the action chosen in the list in the same builder.
 
 **Starting out**
 

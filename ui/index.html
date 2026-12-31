@@ -86,7 +86,10 @@
 
 <div id="work" hidden>
   <div id="topbar">
-    <span></span>
+    <div class="row" id="action-buttons">
+      <button id="create-action" type="button" title="Build a new action from steps you pick, such as getting the code, setting up a language, running commands and saving a build. AEMU writes the action file and adds it to the repository.">Create action</button>
+      <button id="edit-action" type="button" disabled title="Opens the action chosen in the Action list in the builder, so you can change its steps. Pick one of the repository's own actions first.">Edit action</button>
+    </div>
     <div class="tabs" role="tablist">
       <button id="tab-sessions" role="tab" class="on">Sessions</button>
       <button id="tab-schedule" role="tab">Schedule</button>
@@ -139,10 +142,6 @@
       <label title="What to run on GitHub's machines. Pick the AEMU session to start a device or desktop, pick one of this repository's own actions to run it, or add a new action.">Action
         <select id="workflow"></select>
       </label>
-      <div class="row" id="action-buttons">
-        <button id="create-action" type="button" title="Build a new action from steps you pick, such as getting the code, setting up a language, running commands and saving a build. AEMU writes the action file and adds it to the repository.">Create action</button>
-        <button id="edit-action" type="button" disabled title="Opens the action chosen above in the builder, so you can change its steps. Pick one of the repository's own actions first.">Edit action</button>
-      </div>
       <div id="repo-title"></div>
       <p id="unpushed-note" class="note" hidden></p>
 

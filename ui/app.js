@@ -2251,6 +2251,7 @@ function setTab(tab) {
     $(`tab-${name}`).setAttribute('aria-selected', String(tab === name));
     $(`${name}-view`).hidden = tab !== name;
   }
+  $('action-buttons').hidden = tab !== 'sessions';
   if (tab === 'repo') return void loadLocal();
   if (tab === 'schedule') scheduleShow();
   if (app.info && !app.info.branches.includes(app.branch)) app.branch = null;
