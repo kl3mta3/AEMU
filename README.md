@@ -489,7 +489,7 @@ AEMU checks GitHub for a newer release when it starts and once a day. When there
 
 Updates are signed. The public half of the key is in `src-tauri/tauri.conf.json`; the private half must be the repository secret `TAURI_SIGNING_PRIVATE_KEY`, and must never be committed. If that key is lost, copies already installed cannot be updated and have to be reinstalled by hand, so keep a copy of it somewhere safe. `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is only needed if the key was made with a password.
 
-A build made on your own computer with `npm run build` is version `0.1.0` and has no update files, so it is always offered the newest release.
+A build made on your own computer with `npm run build` is version `0.1.1` and has no update files, so it is always offered the newest release.
 
 ## Console
 
