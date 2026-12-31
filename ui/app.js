@@ -215,6 +215,8 @@ function ask(message, yes, extra) {
   $('ask-text').textContent = message;
   $('ask-yes').textContent = yes || 'Continue';
   dialog.classList.toggle('danger', !!(extra && extra.danger));
+  $('ask-no').hidden = !!(extra && extra.only);
+  $('ask-no').textContent = (extra && extra.no) || 'Cancel';
   input.hidden = !(extra && extra.input !== undefined);
   select.hidden = !(extra && extra.options);
   if (!input.hidden) input.value = extra.input;
@@ -410,6 +412,7 @@ function ownerSync() {
   button.hidden = false;
   button.disabled = !chosen || !chosen.value;
   select.classList.add('swapped');
+  newRepoNote();
 }
 
 function ownerPick(owner) {
@@ -2255,6 +2258,7 @@ function pcSync() {
     current ? pcMarks(current) : null
   );
   button.disabled = !known.length;
+  for (const id of ['commit-all', 'push-all', 'pull-all']) $(id).disabled = !known.length || !!app.allGit;
   if (!$('menu').hidden && $('menu').dataset.name === 'pc') pcOpen(true);
 }
 
@@ -2273,6 +2277,95 @@ async function loadPcRepos(refresh) {
     if (refresh) app.pcBusy = false;
   }
   pcSync();
+}
+
+const ALL_GIT = {
+  commit: {
+    button: 'commit-all', name: 'Commit', one: 'commit', done: 'Committed', none: 'Nothing to commit in any repository on this PC.',
+    skip: item => item.changes && item.busy ? 'a merge is waiting' : item.changes && !item.branch ? 'not on a branch' : '',
+    wants: item => item.changes > 0,
+    note: item => plural(item.changes, 'file'),
+    run: (item, summary) => api('gitCommit', { repo: item.found.full, summary, all: true })
+  },
+  push: {
+    button: 'push-all', name: 'Push', one: 'push', done: 'Pushed', none: 'Nothing to push in any repository on this PC.',
+    skip: item => !item.ahead ? '' : !item.branch ? 'not on a branch' : item.found.canPush === false ? 'you cannot push to it' : item.unread ? `GitHub could not be checked: ${item.unread}` : item.gone ? `${item.branch} was deleted on GitHub` : item.behind ? 'pull it first' : '',
+    wants: item => item.ahead > 0,
+    note: item => `${plural(item.ahead, 'commit')} on ${item.branch}${item.upstream ? '' : ', a new branch on GitHub'}`,
+    run: item => api('gitPush', { repo: item.found.full })
+  },
+  pull: {
+    button: 'pull-all', name: 'Pull', one: 'pull', done: 'Pulled', none: 'Nothing to pull in any repository on this PC.',
+    skip: item => item.unread ? `GitHub could not be checked: ${item.unread}` : item.behind && item.busy ? 'a merge is waiting' : '',
+    wants: item => item.behind > 0,
+    note: item => `${plural(item.behind, 'commit')} on ${item.branch}${item.ahead ? `, merged with your ${item.ahead}` : ''}`,
+    run: item => api('gitPull', { repo: item.found.full })
+  }
+};
+
+const repositories = count => `${count} ${count === 1 ? 'repository' : 'repositories'}`;
+
+async function allGit(kind) {
+  const act = ALL_GIT[kind];
+  const summary = $('all-summary').value.trim();
+  if (app.allGit) return;
+  if (kind === 'commit' && !summary) {
+    $('all-summary').focus();
+    toast('Write a summary first. Commit all uses it for every repository.', true);
+    return;
+  }
+  const button = $(act.button);
+  app.allGit = kind;
+  pcSync();
+  try {
+    button.textContent = 'Checking';
+    app.pcRepos = await api('gitLocal', { refresh: kind !== 'commit', exact: kind === 'commit' });
+    button.textContent = `${act.name} all`;
+    if (kind !== 'commit') app.pcFetched = Date.now();
+    pcSync();
+    const known = pcKnown();
+    const left = known.map(item => [item, act.skip(item)]).filter(each => each[1]);
+    const ready = known.filter(item => act.wants(item) && !act.skip(item));
+    const skipped = left.length ? `\n\nLeft out:\n${left.map(([item, why]) => `${item.found.full}: ${why}`).join('\n')}` : '';
+    if (!ready.length) {
+      if (skipped) await ask(`Nothing to ${act.one} now.${skipped}`, 'OK', { only: true });
+      else toast(act.none);
+      return;
+    }
+    const count = ready.length === 1 ? `1 ${act.one}` : `${ready.length} ${act.one}${kind === 'push' ? 'es' : 's'}`;
+    const accounts = plural(new Set(ready.map(item => item.found.owner)).size, 'account');
+    const rows = ready.map(item => `${item.found.full}: ${act.note(item)}`).join('\n');
+    const said = kind === 'commit' ? `\n\nSummary: ${summary}` : '';
+    if (!(await ask(`Make ${count} to ${repositories(ready.length)} across ${accounts}?${said}\n\n${rows}${skipped}`, act.name))) return;
+    if (!(await ask(`Are you sure? This makes ${count} to ${repositories(ready.length)} now.`, `Yes, ${act.one} all`))) return;
+    const failed = [];
+    const waiting = [...ready];
+    let finished = 0;
+    const show = () => (button.textContent = `${finished} of ${ready.length}`);
+    show();
+    await Promise.all([1, 2, 3].map(async () => {
+      while (waiting.length) {
+        const item = waiting.shift();
+        try {
+          const result = await act.run(item, summary);
+          if (result && result.result === 'conflicts') failed.push([item, `conflicts in ${plural(result.files.length, 'file')}. Fix them in the Repo tab, then commit to finish.`]);
+        } catch (error) {
+          failed.push([item, error.message]);
+        }
+        finished += 1;
+        show();
+      }
+    }));
+    const good = ready.length - failed.length;
+    if (failed.length) await ask(`${act.done} ${good} of ${repositories(ready.length)}.\n\nNeeds a look:\n${failed.map(([item, why]) => `${item.found.full}: ${why}`).join('\n')}`, 'OK', { only: true });
+    else toast(`${act.done} ${repositories(good)}.`);
+    await afterGit(kind === 'push' && ready.some(item => item.found.full === app.repo));
+  } finally {
+    app.allGit = null;
+    button.textContent = `${act.name} all`;
+    pcSync();
+    await loadPcRepos();
+  }
 }
 
 async function pcPick(found) {
@@ -2348,11 +2441,16 @@ function renderRepo() {
   $('repo-body').hidden = !local;
   if (!local) {
     const waiting = app.repo && app.local === null;
+    const lost = app.repo && app.local && app.local.lost;
     $('repo-empty-text').textContent = !app.repo
       ? 'Pick a repository above, clone one from its web address, or use Add to bring in a folder that is already on this PC.'
       : waiting
         ? 'Looking for this repository on this PC'
-        : (app.local && app.local.error) || `${app.repo} is not on this PC yet.`;
+        : (app.local && app.local.error) || (lost ? `The folder for ${app.repo} is no longer at ${lost}. Clone again puts it back there.` : `${app.repo} is not on this PC yet.`);
+    $('clone-again').hidden = !lost;
+    $('clone-again').title = lost || '';
+    $('clone-here').textContent = lost ? 'Clone somewhere else' : 'Clone to this PC';
+    $('clone-here').classList.toggle('primary', !lost);
     $('clone-here').hidden = !app.repo || waiting;
     $('locate-here').hidden = !app.repo || waiting;
     fill($('diff-head'));
@@ -2653,6 +2751,13 @@ async function switchBranch(name) {
   }
 }
 
+async function cloneAgain() {
+  toast('Cloning. A large repository can take a while.');
+  const result = await api('gitClone', { repo: app.repo, again: true });
+  toast(`Cloned to ${result.path}.`);
+  await afterGit();
+}
+
 async function cloneRepo() {
   if (!app.repo) return;
   toast('Choose where to put it. Cloning a large repository can take a while.');
@@ -2693,6 +2798,7 @@ async function cloneUrl() {
 async function locate() {
   const result = await api('gitLocate', {});
   if (!result.picked) return;
+  if (result.unpublished) return showNewRepo(result);
   const listed = (app.repos || []).find(repo => repo.full.toLowerCase() === result.repo.toLowerCase());
   const found = listed || repoBring((await api('gitFind', { url: result.repo })).repo);
   setTab('repo');
@@ -2781,9 +2887,15 @@ async function forget() {
   await afterGit();
 }
 
-function showNewRepo() {
-  const owner = $('owner-filter').value;
-  $('new-repo-note').textContent = `It is created under ${owner || 'your account'}, with a starter README so actions can run right away.`;
+function showNewRepo(folder) {
+  app.newFolder = folder && folder.path ? folder : null;
+  $('new-repo-folder').hidden = !app.newFolder;
+  if (app.newFolder) {
+    $('new-repo-folder').textContent = `${app.newFolder.path} is not on GitHub yet. AEMU makes it a repository and commits the files in it. The folder stays where it is and keeps its name.`;
+    $('new-repo-name').value = app.newFolder.name;
+    $('new-repo-private').checked = true;
+  }
+  newRepoNote();
   $('new-repo').hidden = false;
   $('new-repo-name').focus();
 }
@@ -2805,8 +2917,8 @@ function menuItems(name) {
   const folder = /mac/i.test(navigator.platform) ? 'Show in Finder' : /win/i.test(navigator.platform) ? 'Show in Explorer' : 'Show in file manager';
   if (name === 'add') {
     return [
-      ['New repository', showNewRepo],
-      ['Add a folder already on this PC', locate],
+      ['New repository', () => showNewRepo()],
+      ['Add a folder on this PC', locate],
       ['Clone this repository', cloneRepo, !repo || !!local],
       ['Clone from a web address (URL)', cloneUrl]
     ];
@@ -2898,6 +3010,7 @@ $('tab-schedule').addEventListener('click', () => setTab('schedule'));
 $('sub-changes').addEventListener('click', () => setSub('changes'));
 $('sub-history').addEventListener('click', () => setSub('history'));
 $('history-more').addEventListener('click', event => guard(event.target, () => loadHistory(true)));
+$('clone-again').addEventListener('click', event => guard(event.target, cloneAgain));
 $('clone-here').addEventListener('click', event => guard(event.target, cloneRepo));
 $('clone-url').addEventListener('click', event => guard(event.target, cloneUrl));
 $('locate-here').addEventListener('click', event => guard(event.target, locate));
@@ -2947,10 +3060,48 @@ $('login-code').addEventListener('click', event =>
   })
 );
 $('copy-code').addEventListener('click', async () => toast((await copyCode()) ? 'Code copied.' : 'Could not copy. Type the code instead.'));
+async function publishFolder(owner) {
+  const result = await api('gitPublish', { owner, name: $('new-repo-name').value, private: $('new-repo-private').checked });
+  const made = result.repo;
+  $('new-repo').hidden = true;
+  $('new-repo-name').value = '';
+  app.newFolder = null;
+  await loadRepos();
+  await pcPick(repoBring(made));
+  await loadLocal();
+  const start = result.existed ? `${made.full} was already on GitHub and empty, so AEMU used it.` : `Created ${made.full} on GitHub.`;
+  const listed = files => files.slice(0, 10).join('\n') + (files.length > 10 ? `\nand ${files.length - 10} more` : '');
+  if (result.large.length) {
+    await ask(`${start}\n\nNothing is committed yet, because GitHub refuses files over 100 MB:\n${listed(result.large)}\n\nMove them out or add them to .gitignore, then commit in the Repo tab.`, 'OK', { only: true });
+    return;
+  }
+  if (result.problem) {
+    await ask(`${start}\n\nThe files could not be committed: ${result.problem}\n\nThey are in the Repo tab, ready to commit.`, 'OK', { only: true });
+    return;
+  }
+  if (!result.commits) return void toast(start);
+  const secret = result.secret.length ? `\n\nThese look like keys or passwords:\n${listed(result.secret)}` : '';
+  const files = result.files ? `${plural(result.files, 'file')} committed as "Initial commit". ` : '';
+  if (!(await ask(`${start}\n\n${files}Push to GitHub now? Any action that runs on a push will start.${secret}`, 'Push', { no: 'Not yet', danger: !!secret }))) return;
+  await api('gitPush', { repo: made.full });
+  toast(`Pushed to ${made.full}.`);
+  await afterGit(true);
+}
+
+function newRepoNote() {
+  const given = $('new-repo-name').value.trim();
+  const name = given.replace(/[^A-Za-z0-9._-]+/g, '-');
+  const where = $('owner-filter').value || 'your account';
+  const after = app.newFolder ? '. Nothing in the folder is sent until you push' : ', with a starter README so actions can run right away';
+  $('new-repo-note').textContent = `${name === given ? `It is created under ${where}` : `It is created as ${name} under ${where}, because GitHub does not allow spaces or other symbols`}${after}.`;
+}
+
+$('new-repo-name').addEventListener('input', newRepoNote);
 $('new-repo-cancel').addEventListener('click', () => ($('new-repo').hidden = true));
 $('new-repo-create').addEventListener('click', event =>
   guard(event.target, async () => {
     const owner = $('owner-filter').value;
+    if (app.newFolder) return publishFolder(owner);
     const result = await api('createRepo', { owner, name: $('new-repo-name').value, private: $('new-repo-private').checked });
     const made = result.repo;
     toast(`Created ${made.full}.`);
@@ -3032,6 +3183,9 @@ if (window.__TAURI__ && window.__TAURI__.event && !new URLSearchParams(location.
     if (app.all) loadFlowsAll().catch(() => {});
   });
 }
+$('all-summary').value = localStorage.getItem('aemu-all-summary') || '';
+$('all-summary').addEventListener('input', event => localStorage.setItem('aemu-all-summary', event.target.value));
+for (const [kind, act] of Object.entries(ALL_GIT)) $(act.button).addEventListener('click', () => allGit(kind).catch(error => toast(error.message, true)));
 if ($('pc-repos')) $('pc-repos').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); pcOpen(); });
 if ($('repo-button')) $('repo-button').addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); repoOpen(); });
 $('reload-repos').addEventListener('click', event => guard(event.target, async () => { clearRepo(); await loadRepos(); }));

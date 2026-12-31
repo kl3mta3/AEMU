@@ -41,13 +41,9 @@ jobs:
         id: version
         env:
           SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          base=$(node -p "require('./src-tauri/tauri.conf.json').version.split('.').slice(0, 2).join('.')")
-          if [ -z "$base" ]; then
-            echo "::error::No version was found in src-tauri/tauri.conf.json"
-            exit 1
-          fi
-          version="$base.$GITHUB_RUN_NUMBER"
+          version=$(bash scripts/pick-version.sh "${{ inputs.release }}")
           updates=false
           if [ -n "$SIGNING_KEY" ]; then
             updates=true

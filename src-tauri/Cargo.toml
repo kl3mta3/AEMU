@@ -1,6 +1,6 @@
 [package]
 name = "aemu"
-version = "0.1.2"
+version = "0.2.0"
 description = "Action Execution and Monitoring Utility"
 edition = "2021"
 

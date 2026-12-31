@@ -188,6 +188,16 @@ An action starts with one job. **Add another job** adds more; each runs on its o
 
 The Repo tab works like GitHub Desktop. It needs a copy of the repository on your PC. **On this PC**, under the three menus, lists every repository AEMU knows is on this PC, whichever organization it belongs to. A blue dot means it has changes you have not committed, an up arrow with a number means commits to push, and a down arrow means commits to pull. Choosing one switches the Organization and Repository at the top to match. If you pick a repository at the top that is not on this PC, the list goes back to **Choose a repository on this PC** until you clone it or say where it is. AEMU asks GitHub what is new for those repositories when you open the Repo tab and every five minutes while it is open; **Check GitHub for changes** at the bottom of the list does it at once. Nothing is pulled until you pull.
 
+If the folder of a repository was moved, renamed or deleted, pick the repository at the top. **Clone again** puts a new copy back in the same place under the same folder name, spaces included. **It is already on this PC** points AEMU at the folder if you moved it.
+
+Under **On this PC** is a small summary box with **Commit all**, **Push all** and **Pull all**, which work on every repository in that list at once:
+
+- **Commit all** commits every change in every repository that has any, one commit each, using the summary in the box. The box keeps its text until you change it.
+- **Push all** pushes every repository with commits to push. A branch that is not on GitHub yet is published.
+- **Pull all** pulls every repository with new commits on GitHub.
+
+Each one first shows how many repositories and accounts it covers, with the list, then asks once more before doing anything. Push all and Pull all check GitHub first. Repositories it cannot do are listed with the reason, such as a merge waiting to be finished, or one that has to be pulled before it can be pushed. If a pull hits conflicts, AEMU says which repository, and you fix it there as usual.
+
 ### Get a repository onto your PC
 
 Pick the repository at the top, open **Repo**, then:
@@ -216,7 +226,7 @@ The line above the tabs shows the branch and how many commits are waiting to pus
 
 ### The three menus
 
-- **Add:** create a new repository, add a folder that is already on your PC, clone the selected repository, or clone one from its web address.
+- **Add:** create a new repository, add a folder that is on your PC, clone the selected repository, or clone one from its web address.
 - **Repository:** push, pull, fetch, view on GitHub, show the folder, open it in Visual Studio Code or a terminal.
 - **Branch:** new branch, rename, delete, compare with another branch, merge another branch in, publish, discard all changes.
 
@@ -226,10 +236,19 @@ To switch branch, use the **Branch** dropdown at the top while you are on the Re
 
 1. Choose where it should live in the **Organization** dropdown.
 2. Open **Repo**, then **Add**, then **New repository**.
-3. Type a name. Leave **Private** ticked unless you want it public.
+3. Type a name. GitHub does not allow spaces or other symbols, so AEMU turns them into dashes and shows the name it will use. Leave **Private** ticked unless you want it public.
 4. Click **Create repository**. AEMU offers to clone it straight away.
 
 The new repository starts with a README so actions can run in it straight away.
+
+**Add a folder on this PC** also takes a folder that is not a repository yet, such as a project you already started:
+
+1. Choose where it should live in the **Organization** dropdown, then **Add**, **Add a folder on this PC**, and pick the folder.
+2. Check the name. The folder keeps its own name; only the name on GitHub gets dashes in place of spaces. Leave **Private** ticked unless you want it public.
+3. Click **Create repository**. AEMU makes the folder a repository, adds a `.gitattributes` file if there is none, commits every file that `.gitignore` does not leave out as "Initial commit", and creates the empty repository on GitHub. If you already made an empty one with that name, AEMU uses it.
+4. Choose **Push** to send it now, or **Not yet**. AEMU warns you if a file looks like a key or password. Choose **Not yet** if your actions need secrets first, add those, then click **Publish branch**.
+
+GitHub refuses files over 100 MB. If there is one, AEMU names it and commits nothing.
 
 ### When AEMU asks for Git
 
@@ -426,8 +445,8 @@ Six workflows in `.github/workflows` build and test AEMU on GitHub's machines. R
 **Windows build** (`release-windows.yml`)
 
 - Builds the installer, the MSI and the plain `.exe`, and keeps them with the run for 14 days.
-- Every run gets its own version: the first two numbers come from `src-tauri/tauri.conf.json` and the third is the run's number, such as `0.1.42`. Raise the first two by hand when you want.
-- Tick **Publish this build as a release** to create a release named after that version, such as `v0.1.42`, with those three files attached.
+- The build uses the exact version in `src-tauri/tauri.conf.json`, such as `0.2.0`. Raise it before each release. If that version is already released, the run's number replaces the third part so nothing is overwritten, and the run says so. It also warns you when the version is lower than the newest release, because installed copies are only offered higher ones.
+- Tick **Publish this build as a release** to create a release named after that version, such as `v0.2.0`, with those three files attached.
 - The release gets a change log: what each download is, then every commit since the previous release. Text you type in **Extra text** goes at the top.
 - With the `TAURI_SIGNING_PRIVATE_KEY` secret in place, the release also gets `latest.json`, the signed list that installed copies of AEMU read to find updates. Without the secret the build still works, with a warning, and nobody is offered it as an update.
 
@@ -489,7 +508,7 @@ AEMU checks GitHub for a newer release when it starts and once a day. When there
 
 Updates are signed. The public half of the key is in `src-tauri/tauri.conf.json`; the private half must be the repository secret `TAURI_SIGNING_PRIVATE_KEY`, and must never be committed. If that key is lost, copies already installed cannot be updated and have to be reinstalled by hand, so keep a copy of it somewhere safe. `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is only needed if the key was made with a password.
 
-A build made on your own computer with `npm run build` is version `0.1.2` and has no update files, so it is always offered the newest release.
+A build made on your own computer with `npm run build` is version `0.2.0` and has no update files, so it is always offered the newest release.
 
 ## Console
 

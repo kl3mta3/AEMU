@@ -18,8 +18,8 @@ const CHUNK: usize = 15_000;
 const MAX_MESSAGE: usize = 24 * 1024 * 1024;
 const MAX_FILE: u64 = 2 * 1024 * 1024;
 const FALLBACK_STUN: [&str; 2] = ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"];
-const BLOCKED: [&str; 32] = [
-    "setupStart", "resetApp", "loginStart", "loginWeb", "loginToken", "loginDevice", "devicePoll", "logout", "answer", "gitLocate", "gitClone", "gitOpen", "reveal", "open", "settingsPickFolder",
+const BLOCKED: [&str; 33] = [
+    "setupStart", "resetApp", "loginStart", "loginWeb", "loginToken", "loginDevice", "devicePoll", "logout", "answer", "gitLocate", "gitClone", "gitPublish", "gitOpen", "reveal", "open", "settingsPickFolder",
     "settingsPickEditor", "scriptPick", "savedExport", "savedImport", "taskExport", "taskImport", "runnerSecret", "runnerSecretShow", "runnerSecretPending",
     "hookKeyCreate", "hookKeyUpdate", "hookKeyRevoke", "hookKeyPut", "hookKeyDrop", "hookSet", "ntfyPublish", "ntfyTopic",
 ];

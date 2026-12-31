@@ -113,6 +113,7 @@
     </label>
   </div>
   <div id="new-repo" hidden>
+    <p id="new-repo-folder" class="muted" hidden></p>
     <label>New repository name
       <input id="new-repo-name" autocomplete="off" spellcheck="false">
     </label>
@@ -265,8 +266,15 @@
       <label id="pc-repos-label">On this PC
         <button id="pc-repos" type="button" aria-haspopup="menu"></button>
       </label>
+      <div id="all-repos">
+        <input id="all-summary" placeholder="Summary" spellcheck="true" autocomplete="off" aria-label="Summary for Commit all" title="The summary Commit all uses for every repository. It stays here until you change it.">
+        <button id="commit-all" type="button" title="Commits every change in every repository on this PC, with this summary">Commit all</button>
+        <button id="push-all" type="button" title="Pushes every repository on this PC that has commits to push">Push all</button>
+        <button id="pull-all" type="button" title="Pulls every repository on this PC that has new commits on GitHub">Pull all</button>
+      </div>
       <div id="repo-empty">
         <p id="repo-empty-text" class="muted"></p>
+        <button id="clone-again" class="primary" hidden>Clone again</button>
         <button id="clone-here" class="primary">Clone to this PC</button>
         <button id="locate-here">It is already on this PC</button>
         <button id="clone-url">Clone from a web address (URL)</button>
