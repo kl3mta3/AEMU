@@ -189,6 +189,16 @@ pub fn start(core: Arc<Core>) {
     }
 }
 
+fn push_token(platform: &str, given: &str) -> Res<String> {
+    if platform != "android" {
+        return Ok(given.chars().filter(|c| c.is_ascii_hexdigit()).take(200).collect());
+    }
+    if given.len() > 4096 || !given.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_')) {
+        return Err(fail("That is not a phone's push token"));
+    }
+    Ok(given.to_string())
+}
+
 async fn push(core: Arc<Core>, phone: String, note: String, title: String, body: String) {
     let Some(mut doc) = core.db.get("phone", &phone) else { return };
     let token = text(&doc["push"], "token").to_string();
@@ -199,6 +209,7 @@ async fn push(core: Arc<Core>, phone: String, note: String, title: String, body:
     let base = if test.is_empty() { PUBLIC_RELAY.to_string() } else { test };
     let sent = json!({
         "token": token,
+        "platform": text(&doc["push"], "platform"),
         "environment": text(&doc["push"], "environment"),
         "bundle": text(&doc["push"], "bundle"),
         "title": title,
@@ -847,7 +858,8 @@ async fn handle(host: &Arc<Host>, phone: &str, op: &str, body: Value) -> Res {
         }
         "rtcOffer" => direct(host, &body).await,
         "hostPushToken" => {
-            let token: String = text(&body, "token").chars().filter(|c| c.is_ascii_hexdigit()).take(200).collect();
+            let platform = if text(&body, "platform") == "android" { "android" } else { "ios" };
+            let token = push_token(platform, text(&body, "token"))?;
             let mut doc = core.db.get("phone", phone).ok_or_else(|| fail("This phone is no longer paired"))?;
             let proof = text(&body, "proof");
             core.store.save(&format!("phone.{phone}.proof"), if token.is_empty() || proof.is_empty() || proof.len() > 20_000 { None } else { Some(proof) });
@@ -856,7 +868,7 @@ async fn handle(host: &Arc<Host>, phone: &str, op: &str, body: Value) -> Res {
             } else {
                 json!({
                     "token": token,
-                    "platform": if text(&body, "platform") == "android" { "android" } else { "ios" },
+                    "platform": platform,
                     "environment": if text(&body, "environment") == "development" { "development" } else { "production" },
                     "bundle": text(&body, "bundle").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').take(120).collect::<String>(),
                     "at": now_ms()
@@ -1026,4 +1038,26 @@ async fn direct(host: &Arc<Host>, body: &Value) -> Res {
     let _ = tokio::time::timeout(Duration::from_secs(3), gathered.recv()).await;
     let local = peer.local_description().await.ok_or_else(|| fail("The direct connection could not be set up"))?;
     Ok(json!({ "type": "answer", "sdp": local.sdp }))
+}
+
+#[cfg(test)]
+mod push_tests {
+    use super::push_token;
+
+    #[test]
+    fn iphone_tokens_are_read_as_before() {
+        assert_eq!(push_token("ios", "<AB12 cd34>").unwrap(), "AB12cd34");
+        assert_eq!(push_token("ios", &"a".repeat(300)).unwrap().len(), 200);
+        assert_eq!(push_token("ios", "").unwrap(), "");
+    }
+
+    #[test]
+    fn android_tokens_are_kept_whole() {
+        let token = format!("dQw4_w9-XcQ:APA91b{}", "Zz-_9".repeat(60));
+        assert_eq!(push_token("android", &token).unwrap(), token);
+        assert_eq!(push_token("android", "").unwrap(), "");
+        assert!(push_token("android", "has a space").is_err());
+        assert!(push_token("android", "a/b").is_err());
+        assert!(push_token("android", &"a".repeat(4097)).is_err());
+    }
 }
