@@ -196,7 +196,7 @@ Under **On this PC** is a small summary box with **Commit all**, **Push all** an
 - **Push all** pushes every repository with commits to push. A branch that is not on GitHub yet is published.
 - **Pull all** pulls every repository with new commits on GitHub.
 
-Each one first shows how many repositories and accounts it covers, with the list, then asks once more before doing anything. Push all and Pull all check GitHub first. Repositories it cannot do are listed with the reason, such as a merge waiting to be finished, or one that has to be pulled before it can be pushed. If a pull hits conflicts, AEMU says which repository, and you fix it there as usual.
+Each one first shows how many repositories and accounts it covers, with a ticked list. Untick any you want to leave out this time; the numbers follow. Then it asks once more before doing anything. Push all and Pull all check GitHub first. Repositories it cannot do are listed with the reason, such as a merge waiting to be finished, or one that has to be pulled before it can be pushed. If a pull hits conflicts, AEMU says which repository, and you fix it there as usual.
 
 ### Get a repository onto your PC
 

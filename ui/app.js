@@ -212,7 +212,31 @@ function ask(message, yes, extra) {
   const dialog = $('ask');
   const input = $('ask-input');
   const select = $('ask-select');
-  $('ask-text').textContent = message;
+  const list = (extra && extra.list) || null;
+  const picked = new Set(list || []);
+  const count = () => {
+    $('ask-text').textContent = typeof message === 'function' ? message([...picked]) : message;
+    $('ask-yes').disabled = !!list && !picked.size;
+  };
+  count();
+  $('ask-list').hidden = !list;
+  fill($('ask-list'), (list || []).map(item => {
+    const row = h('label', {},
+      h('input', {
+        type: 'checkbox',
+        checked: true,
+        onchange: event => {
+          if (event.target.checked) picked.add(item);
+          else picked.delete(item);
+          row.classList.toggle('off', !event.target.checked);
+          count();
+        }
+      }),
+      h('span', {}, extra.label(item)));
+    return row;
+  }));
+  $('ask-more').hidden = !(extra && extra.more);
+  $('ask-more').textContent = (extra && extra.more) || '';
   $('ask-yes').textContent = yes || 'Continue';
   dialog.classList.toggle('danger', !!(extra && extra.danger));
   $('ask-no').hidden = !!(extra && extra.only);
@@ -228,9 +252,10 @@ function ask(message, yes, extra) {
       input.onkeydown = null;
       dialog.oncancel = null;
       dialog.close();
+      $('ask-yes').disabled = false;
       resolve(answer);
     };
-    $('ask-yes').onclick = () => done(!input.hidden ? input.value.trim() || false : !select.hidden ? select.value || false : true);
+    $('ask-yes').onclick = () => done(list ? list.filter(item => picked.has(item)) : !input.hidden ? input.value.trim() || false : !select.hidden ? select.value || false : true);
     $('ask-no').onclick = () => done(false);
     input.onkeydown = event => {
       if (event.key !== 'Enter') return;
@@ -2326,22 +2351,26 @@ async function allGit(kind) {
     const known = pcKnown();
     const left = known.map(item => [item, act.skip(item)]).filter(each => each[1]);
     const ready = known.filter(item => act.wants(item) && !act.skip(item));
-    const skipped = left.length ? `\n\nLeft out:\n${left.map(([item, why]) => `${item.found.full}: ${why}`).join('\n')}` : '';
+    const skipped = left.length ? `Left out:\n${left.map(([item, why]) => `${item.found.full}: ${why}`).join('\n')}` : '';
     if (!ready.length) {
-      if (skipped) await ask(`Nothing to ${act.one} now.${skipped}`, 'OK', { only: true });
+      if (skipped) await ask(`Nothing to ${act.one} now.\n\n${skipped}`, 'OK', { only: true });
       else toast(act.none);
       return;
     }
-    const count = ready.length === 1 ? `1 ${act.one}` : `${ready.length} ${act.one}${kind === 'push' ? 'es' : 's'}`;
-    const accounts = plural(new Set(ready.map(item => item.found.owner)).size, 'account');
-    const rows = ready.map(item => `${item.found.full}: ${act.note(item)}`).join('\n');
+    const count = items => `${items.length} ${act.one}${items.length === 1 ? '' : kind === 'push' ? 'es' : 's'} to ${repositories(items.length)}`;
+    const accounts = items => plural(new Set(items.map(item => item.found.owner)).size, 'account');
     const said = kind === 'commit' ? `\n\nSummary: ${summary}` : '';
-    if (!(await ask(`Make ${count} to ${repositories(ready.length)} across ${accounts}?${said}\n\n${rows}${skipped}`, act.name))) return;
-    if (!(await ask(`Are you sure? This makes ${count} to ${repositories(ready.length)} now.`, `Yes, ${act.one} all`))) return;
+    const chosen = await ask(items => (items.length ? `Make ${count(items)} across ${accounts(items)}?${said}` : `Tick at least one repository to ${act.one}.${said}`), act.name, {
+      list: ready,
+      label: item => `${item.found.full}: ${act.note(item)}`,
+      more: skipped
+    });
+    if (!chosen) return;
+    if (!(await ask(`Are you sure? This makes ${count(chosen)} now.`, `Yes, ${act.one} ${chosen.length === ready.length ? 'all' : chosen.length}`))) return;
     const failed = [];
-    const waiting = [...ready];
+    const waiting = [...chosen];
     let finished = 0;
-    const show = () => (button.textContent = `${finished} of ${ready.length}`);
+    const show = () => (button.textContent = `${finished} of ${chosen.length}`);
     show();
     await Promise.all([1, 2, 3].map(async () => {
       while (waiting.length) {
@@ -2356,10 +2385,10 @@ async function allGit(kind) {
         show();
       }
     }));
-    const good = ready.length - failed.length;
-    if (failed.length) await ask(`${act.done} ${good} of ${repositories(ready.length)}.\n\nNeeds a look:\n${failed.map(([item, why]) => `${item.found.full}: ${why}`).join('\n')}`, 'OK', { only: true });
+    const good = chosen.length - failed.length;
+    if (failed.length) await ask(`${act.done} ${good} of ${repositories(chosen.length)}.\n\nNeeds a look:\n${failed.map(([item, why]) => `${item.found.full}: ${why}`).join('\n')}`, 'OK', { only: true });
     else toast(`${act.done} ${repositories(good)}.`);
-    await afterGit(kind === 'push' && ready.some(item => item.found.full === app.repo));
+    await afterGit(kind === 'push' && chosen.some(item => item.found.full === app.repo));
   } finally {
     app.allGit = null;
     button.textContent = `${act.name} all`;
