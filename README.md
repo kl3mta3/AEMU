@@ -4,7 +4,7 @@ AEMU is a desktop app for running GitHub Actions without opening GitHub. Pick a 
 
 The machines are GitHub's own hosted runners. AEMU starts them, watches them, and brings back what they produce.
 
-> AEMU is an early build. Windows is the only platform with a ready-made download so far.
+The full guide is the [AEMU wiki](https://github.com/kl3mta3/AEMU/wiki), also at [aemu.app/wiki](https://aemu.app/wiki). There are short [video tutorials](https://aemu.app/videos) too.
 
 ## What you can do with it
 
@@ -18,8 +18,10 @@ The machines are GitHub's own hosted runners. AEMU starts them, watches them, an
 
 ## Install
 
-1. Download `AEMU_0.1.0_x64-setup.exe` from the Releases page and run it.
-2. Or download `AEMU.exe` and run it directly. It needs no installation.
+Get AEMU for Windows, Mac or Linux from [aemu.app](https://aemu.app/#download) or the Releases page.
+
+1. On Windows, download the file ending in `-setup.exe` and run it.
+2. Or download the plain `.exe` and run it directly. It needs no installation.
 
 Windows may show a "Windows protected your PC" warning because the app is not signed yet. Choose **More info**, then **Run anyway**.
 
@@ -56,7 +58,7 @@ After signing in, AEMU can use every repository and organization your GitHub acc
 Two buttons sit under the AEMU title: **Sessions** and **Repo**. Below them are three dropdowns that stay the same on both:
 
 - **Organization:** an organization, or **Personal Account (No Organization)** for your own repositories. Right-click an organization in the list to hide it; **View hidden** at the bottom of the list shows the hidden ones so you can pick one or right-click it to bring it back.
-- **Repository:** the repository to work in. Right-click a repository to hide it from the list, and use **View hidden** at the bottom the same way. Hiding only tidies the list on this PC; nothing changes on GitHub. Right-click also offers **Star**: starred repositories stay at the top of the list. **(Show all)**, the first entry, shows the runs and builds of every repository in the list together, newest first, each marked with its repository; hidden repositories are left out. In that view the **Action** list holds every repository's actions, grouped by repository: choose one and AEMU sets up Start for that repository while the list of runs stays combined. The combined list holds the newest 100 runs, up to 10 from each repository, and re-reads everything every two minutes, or every few seconds for repositories that have a run in progress.
+- **Repository:** the repository to work in. Right-click a repository to hide it from the list, and use **View hidden** at the bottom the same way. Hiding only tidies the list on this PC; nothing changes on GitHub. Right-click also offers **Star**: starred repositories stay at the top of the list, whichever organization is chosen, with their organization's name beside them. Picking one switches the Organization to match. **(Show all)**, the first entry, shows the runs and builds of every repository in the list together, newest first, each marked with its repository; hidden repositories are left out. In that view the **Action** list holds every repository's actions, grouped by repository: choose one and AEMU sets up Start for that repository while the list of runs stays combined. The combined list holds the newest 100 runs, up to 10 from each repository, and re-reads everything every two minutes, or every few seconds for repositories that have a run in progress.
 - **Branch:** the branch to run on or work on.
 
 **Sessions** is where you start machines and actions and download what they produce. **Repo** is where you work on the repository's files from your PC.
@@ -192,8 +194,11 @@ Pick the repository at the top, open **Repo**, then:
 
 - **Clone to this PC** downloads it into a folder you choose.
 - **It is already on this PC** points AEMU at a folder you already have.
+- **Clone from a web address (URL)** downloads any repository on GitHub you can open, including other people's public ones. Paste its address, such as `https://github.com/owner/name`. It is also in the **Add** menu, and needs no repository picked at the top.
 
-AEMU remembers the folder next time.
+AEMU remembers the folder next time. A repository that is not one of yours is added to the lists at the top for as long as its copy is on this PC. You can only push to it if its owner lets you.
+
+A repository's wiki can be cloned the same way: paste the wiki's address, such as `https://github.com/owner/name/wiki`. It shows as `name.wiki`. A wiki has no actions, so only the Repo tab is useful for it.
 
 ### Make and send changes
 
@@ -211,7 +216,7 @@ The line above the tabs shows the branch and how many commits are waiting to pus
 
 ### The three menus
 
-- **Add:** create a new repository, add a folder that is already on your PC, or clone the selected repository.
+- **Add:** create a new repository, add a folder that is already on your PC, clone the selected repository, or clone one from its web address.
 - **Repository:** push, pull, fetch, view on GitHub, show the folder, open it in Visual Studio Code or a terminal.
 - **Branch:** new branch, rename, delete, compare with another branch, merge another branch in, publish, discard all changes.
 
@@ -576,16 +581,12 @@ Keep capture times short on private repositories.
 
 ## Privacy
 
-- AEMU talks only to GitHub.
-- Your sign-in is kept on your own PC, in Windows Credential Manager.
-- There is no AEMU server and nothing is collected.
+- AEMU has no accounts, and collects nothing about you.
+- Your sign-in is kept in your computer's own secure store.
+- AEMU talks to GitHub directly, and to the notification services, runners and phones you set up.
+- When a phone and a PC connect through a relay, what they send is encrypted between them and the relay cannot read it.
 
-## Not available yet
-
-- Live video of the screen with touch and keyboard control
-- A live console on the running machine
-- Phone and tablet versions of AEMU
-- Ready-made downloads for macOS and Linux
+The full policy is at [aemu.app/privacy](https://aemu.app/privacy).
 
 ## Build it yourself
 

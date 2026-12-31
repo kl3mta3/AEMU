@@ -488,7 +488,7 @@ function repoStar(full, star) {
 function allRepos() {
   const owner = $('owner-filter').value;
   const hidden = repoHidden();
-  return (app.repos || []).filter(repo => repo.owner === owner && !hidden.includes(repo.full)).map(repo => repo.full);
+  return (app.repos || []).filter(repo => repo.owner === owner && !hidden.includes(repo.full) && !/\.wiki$/i.test(repo.full)).map(repo => repo.full);
 }
 
 function starredElsewhere() {
@@ -2231,7 +2231,7 @@ function renderRepo() {
   if (!local) {
     const waiting = app.repo && app.local === null;
     $('repo-empty-text').textContent = !app.repo
-      ? 'Pick a repository above, or use Add to bring in a folder that is already on this PC.'
+      ? 'Pick a repository above, clone one from its web address, or use Add to bring in a folder that is already on this PC.'
       : waiting
         ? 'Looking for this repository on this PC'
         : (app.local && app.local.error) || `${app.repo} is not on this PC yet.`;
@@ -2544,17 +2544,41 @@ async function cloneRepo() {
   await afterGit();
 }
 
+function repoBring(repo) {
+  const known = (app.repos || []).find(each => each.full.toLowerCase() === repo.full.toLowerCase());
+  if (known) return known;
+  app.repos = [...(app.repos || []), repo];
+  const select = $('owner-filter');
+  if (![...select.options].some(option => option.value === repo.owner)) {
+    const later = [...select.options].slice(1).find(option => option.value.localeCompare(repo.owner) > 0);
+    select.insertBefore(h('option', { value: repo.owner }, repo.owner), later || null);
+  }
+  return repo;
+}
+
+async function cloneUrl() {
+  const url = await ask('Paste the address of a repository on GitHub, such as https://github.com/owner/name. It can be anyone\'s public repository, or a private one you can open. A wiki\'s address works too.', 'Next', { input: '' });
+  if (!url) return;
+  const { repo, path } = await api('gitFind', { url });
+  if (!path) {
+    toast(`Choose where to put ${repo.full}. Cloning a large repository can take a while.`);
+    const result = await api('gitClone', { repo: repo.full });
+    if (!result.picked) return;
+    toast(`Cloned to ${result.path}.`);
+  } else {
+    toast(`${repo.full} is already on this PC, in ${path}.`);
+  }
+  await pcPick(repoBring(repo));
+  await loadPcRepos();
+}
+
 async function locate() {
   const result = await api('gitLocate', {});
   if (!result.picked) return;
-  const found = (app.repos || []).find(repo => repo.full.toLowerCase() === result.repo.toLowerCase());
-  if (!found) throw new Error(`That folder belongs to ${result.repo}, which is not in your repository list.`);
-  $('owner-filter').value = found.owner;
-  ownerSync();
-  app.repo = found.full;
-  renderRepos();
+  const listed = (app.repos || []).find(repo => repo.full.toLowerCase() === result.repo.toLowerCase());
+  const found = listed || repoBring((await api('gitFind', { url: result.repo })).repo);
   setTab('repo');
-  await selectRepo(found.full);
+  await pcPick(found);
   toast(`Using ${result.path} for ${found.full}.`);
 }
 
@@ -2665,7 +2689,8 @@ function menuItems(name) {
     return [
       ['New repository', showNewRepo],
       ['Add a folder already on this PC', locate],
-      ['Clone this repository', cloneRepo, !repo || !!local]
+      ['Clone this repository', cloneRepo, !repo || !!local],
+      ['Clone from a web address (URL)', cloneUrl]
     ];
   }
   if (name === 'repository') {
@@ -2674,7 +2699,7 @@ function menuItems(name) {
       ['Pull', doPull, !local || !local.upstream],
       ['Fetch', doFetch, !local],
       null,
-      ['View on GitHub', () => openExternal(`https://github.com/${repo}${app.branch ? `/tree/${app.branch}` : ''}`), !repo],
+      ['View on GitHub', () => openExternal(/\.wiki$/i.test(repo) ? `https://github.com/${repo.slice(0, -5)}/wiki` : `https://github.com/${repo}${app.branch ? `/tree/${app.branch}` : ''}`), !repo],
       [folder, () => api('gitOpen', { repo, what: 'folder' }), !local],
       ['Open in Visual Studio Code', () => api('gitOpen', { repo, what: 'editor' }), !local],
       ['Open in terminal', () => api('gitOpen', { repo, what: 'terminal' }), !local],
@@ -2745,6 +2770,7 @@ $('sub-changes').addEventListener('click', () => setSub('changes'));
 $('sub-history').addEventListener('click', () => setSub('history'));
 $('history-more').addEventListener('click', event => guard(event.target, () => loadHistory(true)));
 $('clone-here').addEventListener('click', event => guard(event.target, cloneRepo));
+$('clone-url').addEventListener('click', event => guard(event.target, cloneUrl));
 $('locate-here').addEventListener('click', event => guard(event.target, locate));
 $('check-all').addEventListener('change', event => {
   const local = localCopy();
