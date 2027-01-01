@@ -306,6 +306,34 @@ function nextText(task) {
   return `Next: ${day} ${clock(at)}`;
 }
 
+function whenText(task) {
+  const first = task.events.find(event => !event.off) || {};
+  const triggers = [];
+  if (task.watch && task.watch.on) triggers.push((WATCHES.find(([id]) => id === task.watch.what) || ['', 'Something happens on GitHub'])[1]);
+  if (first.type === 'hook') triggers.push('A webhook calls');
+  const trigger = triggers.length ? `When ${triggers.map(text => text[0].toLowerCase() + text.slice(1)).join(' or ')}` : '';
+  const repeats = task.timed !== false && task.repeat && task.repeat.on ? repeatText(task) : '';
+  const parts = [];
+  if (!task.enabled) parts.push('Off', repeats, trigger);
+  else if (task.next) parts.push(nextText(task), repeats, trigger);
+  else if (trigger) parts.push(trigger);
+  else parts.push(task.timed === false ? 'Not on the schedule' : nextText(task));
+  return parts.filter(Boolean).join(' · ');
+}
+
+function taskTip(task) {
+  const lines = [task.name, whenText(task)];
+  if ((sched.waiting || []).includes(task.key) || sched.running.includes(task.key)) lines.push(taskState(task)[1]);
+  const at = task.last && task.last.at ? new Date(task.last.at) : null;
+  if (at && !isNaN(at)) {
+    const year = Date.now() - at > 300 * 864e5 ? `, ${at.getFullYear()}` : '';
+    const ended = task.last.missed ? 'Missed' : task.last.ok ? 'Succeeded' : 'Failed';
+    lines.push(`Last run: ${MONTHS[at.getMonth()].slice(0, 3)} ${at.getDate()}${year}, ${clock(at)} - ${ended}`);
+    if (!task.last.ok && task.last.text) lines.push(task.last.text);
+  }
+  return lines.join('\n');
+}
+
 function taskTab() {
   const kept = localStorage.getItem('aemu-task-tab');
   if (kept === 'runner' && (sched.runners || []).length) return 'runner';
@@ -332,15 +360,14 @@ function renderTaskList() {
       : count.saved ? 'Nothing is on the schedule. Your tasks are under Saved tasks.' : 'No Scheduled Tasks yet.';
   fill($('task-list'), tasks.length
     ? tasks.map(task => {
-        const [tone, said] = taskState(task);
-        return h('li', { class: task.enabled ? '' : 'off', onclick: () => openTask(task.id, true, task.runnerId), oncontextmenu: event => taskMenu(event, task), title: said },
+        const [tone] = taskState(task);
+        return h('li', { class: task.enabled ? '' : 'off', onclick: () => openTask(task.id, true, task.runnerId), oncontextmenu: event => taskMenu(event, task), title: taskTip(task) },
           h('span', { class: `dot ${tone}` }),
           h('div', { class: 'stack' },
-            h('div', { class: 'path named' }, h('span', { class: 'name' }, task.name), task.runnerId ? h('span', { class: 'badge', title: 'This task lives on a runner and is scheduled from there' }, task.runnerName) : null),
+            h('div', { class: 'path named' }, h('span', { class: 'name' }, task.name), task.runnerId ? h('span', { class: 'badge' }, task.runnerName) : null),
             h('div', { class: 'muted' }, `${task.repo}${task.branch ? ` · ${task.branch}` : ''}`),
-            h('div', { class: 'muted' }, `${task.timed === false ? 'Not on the schedule' : repeatText(task)} · ${plural(task.events.length, 'event')}${task.events.some(event => event.off) ? `, ${task.events.filter(event => event.off).length} off` : ''}`)
+            h('div', { class: 'muted when' }, `${whenText(task)} · ${plural(task.events.length, 'event')}${task.events.some(event => event.off) ? `, ${task.events.filter(event => event.off).length} off` : ''}`)
           ),
-          h('div', { class: 'next' }, nextText(task)),
           h('button', { class: 'more', 'aria-label': `More for ${task.name}`, onclick: event => taskMenu(event, task) }, '...')
         );
       })

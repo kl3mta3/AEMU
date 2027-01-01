@@ -12,7 +12,7 @@
 #task-list .stack, .occurrences .stack { flex: 1; min-width: 0; }
 #task-list .path, .occurrences .path { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #task-list .muted, .occurrences .muted { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#task-list .next { font-size: 12px; color: var(--muted); white-space: nowrap; }
+#task-list .when { white-space: normal; overflow-wrap: anywhere; }
 button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-height: 1.2; }
 #task-add-bottom { display: flex; justify-content: center; padding-top: 10px; }
 #schedule-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -106,6 +106,8 @@ button.more { padding: 2px 9px; letter-spacing: 1px; font-weight: 700; line-heig
 .add-node .plus.small { width: 26px; height: 26px; font-size: 16px; }
 #task-list .path.named, .occurrences .path.named { display: flex; align-items: center; gap: 8px; }
 .path.named .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#task-list .path.named { flex-wrap: wrap; gap: 2px 8px; }
+#task-list .path.named .name { max-width: 100%; }
 .path.named .badge { flex: none; font-weight: 400; }
 #task-list li.plain.bad { color: var(--bad); cursor: default; font-size: 12px; }
 .task-tabs { display: flex; gap: 6px; margin-top: 10px; }
