@@ -500,7 +500,7 @@ Six workflows in `.github/workflows` build and test AEMU on GitHub's machines. R
 
 ## Updates
 
-AEMU checks GitHub for a newer release when it starts and once a day. When there is one it asks: **Update and restart** downloads it, checks its signature, installs it and opens AEMU again; **Later** leaves it until the next check. Settings, General, **Updates** shows your version, has **Check for updates**, a switch for the automatic check, and **Get pre-release builds too**.
+AEMU checks GitHub for a newer release when it opens and every hour while it is running. When there is one it asks: **Update and restart** downloads it, checks its signature, installs it and opens AEMU again; **Later** leaves it until you open AEMU again or press **Check for update** in Settings. The line at the top of Settings, General shows your version and has **Check for update**. **Updates**, further down, has a switch for the automatic check and **Get pre-release builds too**.
 
 - The Windows installer copy, the Mac `.dmg` copy and the Linux AppImage update themselves.
 - The no-install `AEMU.exe`, the MSI copy and the `.deb` and `.rpm` copies cannot replace themselves, so AEMU tells you a new version exists and opens its download page.

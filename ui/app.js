@@ -162,7 +162,7 @@ const UPDATE_WHY = {
   package: 'This copy was installed from a package, so it cannot replace itself.',
   test: 'This is a test copy, so it cannot replace itself.'
 };
-const updater = { state: null, busy: false };
+const updater = { state: null, busy: false, asked: '' };
 
 function updatePrefs() {
   return { auto: localStorage.getItem('aemu-update-auto') !== 'off', pre: localStorage.getItem('aemu-update-pre') === 'on' };
@@ -171,11 +171,12 @@ function updatePrefs() {
 async function updateOffer(state) {
   if (updater.busy || !state || !state.found || !$('ask') || $('ask').open) return;
   const version = state.found.version;
+  updater.asked = version;
   if (!state.can) {
-    if (await ask(`AEMU ${version} is available. You have ${state.current}. ${UPDATE_WHY[state.kind] || 'This copy cannot replace itself.'} Download the new version from GitHub.`, 'Open the download page')) openExternal(state.found.page);
+    if (await ask(`AEMU ${version} is available. You have ${state.current}. ${UPDATE_WHY[state.kind] || 'This copy cannot replace itself.'} Download the new version from GitHub.`, 'Open the download page', { no: 'Later' })) openExternal(state.found.page);
     return;
   }
-  if (!(await ask(`AEMU ${version} is ready. You have ${state.current}. Updating closes AEMU for a moment and opens it again. A Scheduled Task or session watch that is running now will be interrupted.`, 'Update and restart'))) return;
+  if (!(await ask(`AEMU ${version} is ready. You have ${state.current}. Updating closes AEMU for a moment and opens it again. A Scheduled Task or session watch that is running now will be interrupted.`, 'Update and restart', { no: 'Later' }))) return;
   updater.busy = true;
   toast(`Downloading AEMU ${version}. It will restart when it is ready.`);
   try {
@@ -196,16 +197,16 @@ async function updateCheck(offer) {
   }
   updater.checked = Date.now();
   window.dispatchEvent(new CustomEvent('aemu-update-checked'));
-  if (offer) await updateOffer(updater.state);
+  if (offer && updater.state && updater.state.found && updater.asked !== updater.state.found.version) await updateOffer(updater.state);
   return updater.state;
 }
 
 if (tauri && !new URLSearchParams(location.search).get('window')) {
-  const daily = () => {
+  const look = () => {
     if (updatePrefs().auto) updateCheck(true).catch(() => {});
   };
-  setTimeout(daily, 20000);
-  setInterval(daily, 24 * 60 * 60 * 1000);
+  setTimeout(look, 5000);
+  setInterval(look, 60 * 60 * 1000);
 }
 
 function ask(message, yes, extra) {

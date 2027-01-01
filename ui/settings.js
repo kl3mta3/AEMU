@@ -262,9 +262,9 @@
 
     const updateAuto = h('input', { type: 'checkbox' });
     const updatePre = h('input', { type: 'checkbox' });
-    const updateNow = h('button', { type: 'button' }, 'Check for updates');
+    const updateNow = h('button', { type: 'button' }, 'Check for update');
     const updateGet = h('button', { type: 'button', class: 'primary', hidden: true });
-    const updateText = h('p', { class: 'settings-current', role: 'status' });
+    const updateText = h('span', { class: 'update-text', role: 'status' });
     const updatePaint = () => {
       const prefs = updatePrefs();
       const state = updater.state;
@@ -282,6 +282,7 @@
         updateText.textContent = `You have AEMU ${state.current}, the newest version. Last checked ${when(updater.checked)}.`;
       }
       const store = !!state && state.kind === 'store';
+      updateText.title = updateText.textContent;
       updateAuto.disabled = updatePre.disabled = updateNow.disabled = store;
     };
     updateAuto.addEventListener('change', () => {
@@ -340,6 +341,7 @@
     }));
 
     fill(el.panel,
+      tauri ? h('div', { class: 'update-row' }, updateText, updateGet, updateNow) : null,
       card('Scheduled Tasks',
         h('label', null, 'When a task was missed because this PC was off or AEMU was closed', missed)
       ),
@@ -348,9 +350,7 @@
         h('label', { class: 'check' }, startMinimized, 'Start minimised to the tray when the computer starts it')
       ),
       tauri ? card('Updates',
-        updateText,
-        h('div', { class: 'row settings-actions' }, updateGet, updateNow),
-        h('label', { class: 'check' }, updateAuto, 'Check for updates when AEMU starts, and once a day'),
+        h('label', { class: 'check' }, updateAuto, 'Check for updates when AEMU opens, and every hour while it is running'),
         h('label', { class: 'check' }, updatePre, 'Get pre-release builds too')
       ) : null,
       card('Editor',

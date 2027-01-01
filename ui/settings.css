@@ -47,6 +47,9 @@
 #settings select, #settings input[type="number"] { max-width: 100%; }
 #settings input[type="number"] { width: 140px; }
 
+#settings .update-row { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+#settings .update-row .update-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#settings .update-row button { flex: none; }
 #settings .settings-current { margin: 0 0 12px; align-items: center; }
 #settings .settings-path { overflow-wrap: anywhere; min-width: 0; }
 #settings .settings-actions { margin-bottom: 14px; }
