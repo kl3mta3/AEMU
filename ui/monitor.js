@@ -151,7 +151,7 @@ function drawMonitor(view) {
       h('span', { class: 'good' }, 'Online'), ` · ${runner.url} · version ${about.version} · `,
       about.signedIn ? `GitHub: signed in as ${about.user ? about.user.login : 'someone'}` : runnerSignedOut(about),
       ` · pairing by ${about.pairing === 'secret' ? 'secret' : 'log code'}`,
-      about.spare ? ' · backup token set' : '',
+      about.spareRefused ? ' · backup token refused, it needs a new one' : about.spare ? ' · backup token set' : '',
       about.checks ? ' · sign-in checks on' : ''
     ),
 
