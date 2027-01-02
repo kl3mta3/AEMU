@@ -141,6 +141,13 @@
 .monitor .row { display: flex; gap: 6px; flex-wrap: wrap; }
 .monitor li.off strong { opacity: 0.6; }
 .monitor .history li > .spread { margin-bottom: 0; }
+.monitor .part { display: contents; }
+.monitor .runs-box { margin-bottom: 14px; max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.monitor .runs-box li { padding: 9px 12px; }
+.monitor .runs-box li:first-child { border-top: 0; }
+.monitor .runs-filter { align-items: center; margin: 12px 0 6px; }
+.monitor .runs-filter select { width: auto; margin: 0; }
+.monitor .going { color: var(--accent); }
 .pairing .panel { width: min(560px, 94vw); }
 .pairing-x { font-size: 16px; line-height: 1; padding: 6px 10px; }
 .pairing-steps li > .spread { margin-bottom: 2px; }

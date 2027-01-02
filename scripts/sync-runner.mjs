@@ -26,7 +26,7 @@ if (!existsSync(join(target, 'Cargo.toml'))) {
     process.exit(check ? 1 : 0);
 }
 
-const secretLine = /const OAUTH_SECRET: &str = "[^"]*";/;
+const secretLine = /const OAUTH_SECRET: &str = env!\("AEMU_OAUTH_SECRET"\);/;
 
 function forRunner(from, bytes) {
     if (from !== 'src-tauri/src/core.rs') return bytes;

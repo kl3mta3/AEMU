@@ -61,6 +61,8 @@ jobs:
           key: builder-video
 
       - name: Build the test copy
+        env:
+          AEMU_OAUTH_SECRET: ${{ secrets.AEMU_OAUTH_SECRET }}
         run: cargo build --manifest-path src-tauri/Cargo.toml
 
       - name: Install the browser that records it

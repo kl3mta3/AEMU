@@ -25,6 +25,16 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
+      - name: Check the sign-in secret
+        shell: bash
+        env:
+          AEMU_OAUTH_SECRET: ${{ secrets.AEMU_OAUTH_SECRET }}
+        run: |
+          if [ -z "$AEMU_OAUTH_SECRET" ]; then
+            echo "::error::Add the secret AEMU_OAUTH_SECRET in the repository's Settings, Secrets and variables, Actions. It is the client secret of the AEMU GitHub app. Without it nobody could sign in to this build."
+            exit 1
+          fi
+
       - name: Check out
         uses: actions/checkout@v4
 
@@ -98,6 +108,7 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          AEMU_OAUTH_SECRET: ${{ secrets.AEMU_OAUTH_SECRET }}
         run: npm run build
 
       - name: Collect the files

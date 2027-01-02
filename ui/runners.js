@@ -89,6 +89,7 @@ function runnerShowSecret(runner, button) {
 function runnerSignedOut(found) {
   const gone = found.signedOut && found.signedOut.at ? found.signedOut : null;
   if (found.retrying) return h('span', { class: 'bad' }, 'GitHub: cannot be reached. The sign-in is kept, and the runner keeps trying');
+  if (found.spare) return h('span', { class: 'bad' }, `GitHub: signed out${gone ? `. ${gone.why}` : '.'} The runner keeps trying the token in its settings, so it signs itself in again without you`);
   return h('span', { class: 'bad' }, gone ? `GitHub: signed out since ${new Date(gone.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. ${gone.why}` : 'GitHub: not signed in');
 }
 

@@ -1,4 +1,5 @@
 const monitorPage = { open: new Map() };
+const RUNS_KEPT = 200;
 
 function openMonitor(runner) {
   if (tauri && !windowMode) {
@@ -13,7 +14,7 @@ function startMonitor(runner, asWindow) {
   const panel = h('div', { class: 'panel', role: 'dialog', 'aria-label': `Monitor for ${runner.name}` });
   root.append(panel);
   document.body.append(root);
-  const view = { runner, root, panel, data: null, cache: null, error: '', asWindow, timer: 0 };
+  const view = { runner, root, panel, data: null, cache: null, error: '', asWindow, timer: 0, runs: new Map(), status: '', result: '' };
   monitorPage.open.set(runner.id, view);
   view.close = () => {
     clearInterval(view.timer);
@@ -25,6 +26,11 @@ function startMonitor(runner, asWindow) {
   view.load = async withCache => {
     try {
       view.data = await view.call('monitor');
+      if (withCache || !view.runs.size) {
+        const rows = await view.call('historyList', { limit: RUNS_KEPT }).catch(() => []);
+        view.runs = new Map(rows.map(row => [row.id, row]));
+      }
+      view.data.history.forEach(row => view.runs.set(row.id, row));
       if (withCache || !view.cache) view.cache = await view.call('cacheInfo');
       view.error = '';
     } catch (error) {
@@ -48,12 +54,66 @@ function monitorHistory(view, task) {
   });
 }
 
+function runResult(row) {
+  if (row.ok) return 'Succeeded';
+  if (row.body && row.body.kind === 'missed') return 'Missed';
+  return row.body && row.body.text === 'Stopped by hand.' ? 'Stopped' : 'Failed';
+}
+
+function monitorRuns(view) {
+  const pick = (label, options, changed) => h('select', { 'aria-label': label, onchange: event => { changed(event.target.value); drawRuns(view, true); } },
+    options.map(([value, text]) => h('option', { value }, text)));
+  const result = pick('Filter recent runs by result', [['', 'Any result'], ['Succeeded', 'Succeeded'], ['Failed', 'Failed'], ['Missed', 'Missed'], ['Stopped', 'Stopped']], value => { view.result = value; });
+  const status = pick('Filter recent runs by status', [['', 'Any status'], ['running', 'Running'], ['finished', 'Finished']], value => {
+    view.status = value;
+    result.disabled = value === 'running';
+    if (result.disabled) result.value = view.result = '';
+  });
+  const list = h('ul', { class: 'history runs-box', tabindex: '0', 'aria-label': 'Recent runs' });
+  const count = h('span', { class: 'muted', role: 'status' });
+  return { list, count, key: '', node: h('div', null,
+    h('div', { class: 'spread' }, h('h3', null, 'Recent runs'), h('div', { class: 'row runs-filter' }, count, status, result)),
+    list
+  ) };
+}
+
+function drawRuns(view, toTop) {
+  const { data, runsPart } = view;
+  const names = new Map(data.tasks.map(task => [task.id, task.name]));
+  const going = view.status === 'finished' || view.result ? [] : [
+    ...data.running.map(id => [names.get(id) || 'A task', 'Scheduled Task']),
+    ...data.jobs.map(job => [job.label || 'An event', `sent by ${job.name || 'a task'} on a paired computer`])
+  ];
+  const all = [...view.runs.values()].sort((a, b) => b.id - a.id).slice(0, RUNS_KEPT);
+  const done = view.status === 'running' ? [] : all.filter(row => !view.result || runResult(row) === view.result);
+  const key = JSON.stringify([view.status, view.result, going, done.map(row => [row.id, names.get(row.task)])]);
+  if (key === runsPart.key) return;
+  runsPart.key = key;
+  const { list, count } = runsPart;
+  const fromEnd = list.scrollHeight - list.scrollTop;
+  const moved = list.scrollTop > 0;
+  const total = all.length + data.running.length + data.jobs.length;
+  const filtered = view.status || view.result;
+  count.textContent = filtered ? `${going.length + done.length} of ${total}` : '';
+  fill(list,
+    going.map(([name, from]) => h('li', null, h('div', { class: 'spread' },
+      h('span', null, h('strong', null, name), h('span', { class: 'muted' }, ` · ${from}`)),
+      h('span', { class: 'going' }, 'Running')
+    ))),
+    done.map(row => monitorRow(row, names)),
+    going.length + done.length ? null : h('li', { class: 'muted' }, total ? 'No recent runs match these filters.' : 'Nothing has run yet.')
+  );
+  if (toTop) list.scrollTop = 0;
+  else if (moved) list.scrollTop = list.scrollHeight - fromEnd;
+}
+
 function monitorRow(row, names) {
-  const name = names && names.get(row.task);
+  const name = names && (names.get(row.task) || (row.body && row.body.name));
+  const result = runResult(row);
   return h('li', null,
     h('div', { class: 'spread' },
       h('strong', null, `${new Date(row.at).toLocaleString()}${name ? ` · ${name}` : ''}`),
-      h('span', { class: row.ok ? 'good' : 'bad' }, row.ok ? 'Worked' : row.body && row.body.kind === 'missed' ? 'Missed' : 'Failed')
+      h('span', { class: row.ok ? 'good' : 'bad' }, result)
     ),
     h('div', { class: 'muted' }, `${(row.body && row.body.reason) || ''} ${(row.body && row.body.text) || ''}`.trim()),
     ((row.body && row.body.steps) || []).map(step => h('div', { class: `step ${step.ok ? 'good' : 'bad'}` }, `${step.ok ? 'OK' : 'Failed'}: ${step.label} — ${step.text}`))
@@ -70,6 +130,7 @@ function drawMonitor(view) {
     )
   );
   if (!data) {
+    view.runsPart = null;
     return void fill(panel, head, view.error ? h('p', { class: 'error' }, view.error) : h('p', { class: 'muted', role: 'status' }, 'Loading...'));
   }
   const about = data.about;
@@ -77,13 +138,21 @@ function drawMonitor(view) {
   const names = new Map(data.tasks.map(task => [task.id, task.name]));
   const tasks = [...data.tasks].sort((a, b) => (a.next || Infinity) - (b.next || Infinity));
   const running = data.running.map(id => ({ id, name: names.get(id) || 'A task' }));
-  fill(panel,
+  if (!view.runsPart) {
+    view.runsPart = monitorRuns(view);
+    view.above = h('div', { class: 'part' });
+    view.below = h('div', { class: 'part' });
+    fill(panel, view.above, view.runsPart.node, view.below);
+  }
+  fill(view.above,
     head,
     view.error ? h('p', { class: 'error' }, `Could not reach the runner just now: ${view.error}`) : null,
     h('p', { class: 'runner-status' },
       h('span', { class: 'good' }, 'Online'), ` · ${runner.url} · version ${about.version} · `,
       about.signedIn ? `GitHub: signed in as ${about.user ? about.user.login : 'someone'}` : runnerSignedOut(about),
-      ` · pairing by ${about.pairing === 'secret' ? 'secret' : 'log code'}`
+      ` · pairing by ${about.pairing === 'secret' ? 'secret' : 'log code'}`,
+      about.spare ? ' · backup token set' : '',
+      about.checks ? ' · sign-in checks on' : ''
     ),
 
     h('h3', null, 'Running now'),
@@ -122,11 +191,10 @@ function drawMonitor(view) {
         );
       }),
       !tasks.length ? h('li', { class: 'muted' }, 'No Scheduled Tasks live on this runner. To put one here, right-click a task in the Schedule tab and choose "Send to" this runner, or put its events under a Runner node.') : null
-    ),
-
-    h('h3', null, 'Recent runs'),
-    h('ul', { class: 'history' }, data.history.length ? data.history.map(row => monitorRow(row, names)) : h('li', { class: 'muted' }, 'Nothing has run yet.')),
-
+    )
+  );
+  drawRuns(view);
+  fill(view.below,
     h('div', { class: 'spread' },
       h('h3', null, 'Paired devices'),
       owner ? h('button', { onclick: click => guard(click.target, () => runnerAddDevice(runner, () => view.load(false))) }, 'Add a device') : null

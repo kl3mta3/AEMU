@@ -392,7 +392,7 @@ Put the runner behind HTTPS. AEMU refuses to pair with a runner on the internet 
 2. Enter a name and the runner's address.
 3. Click **Generate**. AEMU shows a secret, which stays with AEMU, and a line starting with `AEMU_SECRET_HASH=`. Put that line in the runner's `.env` file, or in its Environment Variables on Coolify, and start or restart the runner.
 4. Click **Pair**.
-5. Click **Sign the runner in to GitHub**. AEMU shows a code; enter it on GitHub. The runner gets its own sign-in. Your computer's sign-in is never copied to it. The sign-in is kept through restarts, redeploys and times when GitHub cannot be reached; the runner keeps trying and carries on by itself. It only ends if GitHub cancels it, and the runner's card and Monitor then say when and why. GitHub keeps at most ten AEMU sign-ins for each person and cancels the one used longest ago when there are more. Signing out of AEMU on a computer frees that computer's; signing out a runner or the phone app does not, but you can clear old ones on GitHub under Settings, Applications, Authorized OAuth Apps, which signs AEMU out everywhere.
+5. Click **Sign the runner in to GitHub**. AEMU shows a code; enter it on GitHub. The runner gets its own sign-in. Your computer's sign-in is never copied to it. The sign-in is kept through restarts, redeploys and times when GitHub cannot be reached; the runner keeps trying and carries on by itself. It only ends if GitHub cancels it, and the runner's card and Monitor then say when and why. GitHub keeps at most ten AEMU sign-ins for each person and cancels the one used longest ago when there are more. Signing out of AEMU on a computer frees that computer's; signing out a runner or the phone app does not, but you can clear old ones on GitHub under Settings, Applications, Authorized OAuth Apps, which signs AEMU out everywhere. To keep an always-on runner signed in without you, put a GitHub token in its `AEMU_GITHUB_TOKEN` setting: if its sign-in ever ends, it signs itself in again.
 
 The runner only ever holds the hash, which cannot be turned back into the secret. Nobody can pair without the secret or a device key. Each address gets 5 pairing tries a minute; 10 wrong tries block that address for 15 minutes, and doing it again within 24 hours blocks it for 6 hours. Other addresses and paired devices are not affected, and the Monitor can lift a block. A runner with no secret set still prints a one-time pairing code in its log, as before.
 
@@ -404,7 +404,7 @@ A computer paired with the secret is in charge of the runner. Click **Add a devi
 
 **Monitor**
 
-Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, turn the runner's relay, video relay, ntfy server, webhooks and direct-connection checks on or off, and see or lift pairing blocks. The video relay's address is typed there too. Making and editing tasks stays in the Schedule tab.
+Click **Monitor** on a runner. It opens a window showing what is running now, the runner's Scheduled Tasks, recent runs and paired devices. Recent runs are in a list of their own that scrolls and holds the last 200; two lists above it show only running or finished runs, or only those that succeeded, failed, were missed or were stopped. From it you can stop what is running, turn tasks on and off, run or remove them, revoke devices, clear the runner's cache of repository copies, refresh the secret, turn the runner's relay, video relay, ntfy server, webhooks and direct-connection checks on or off, and see or lift pairing blocks. The video relay's address is typed there too. Making and editing tasks stays in the Schedule tab.
 
 **Use it in a Scheduled Task**
 
@@ -424,7 +424,8 @@ On a runner, script events run on the server, repository events use the runner's
 | `AEMU_HOME` | Where it keeps its data (default `/data`; keep this on a volume) |
 | `AEMU_SECRET_HASH` | The hash of the runner's secret. AEMU makes the line for you with **Generate** |
 | `AEMU_PAIR_CODE` | Only used when no secret is set: your own pairing code, at least 8 letters or numbers |
-| `AEMU_GITHUB_TOKEN` | Sign in with a GitHub token instead of the code from AEMU |
+| `AEMU_GITHUB_TOKEN` | Optional. A GitHub personal access token that keeps the runner signed in without you. The runner uses it whenever it is not signed in: when it starts, and by itself if GitHub ends its sign-in, trying again every 5 minutes until GitHub accepts it. A classic token needs the scopes `repo`, `workflow`, `read:org` and `user`. Signing the runner out from AEMU holds until the runner restarts or is signed in again |
+| `AEMU_OAUTH_SECRET` | Optional. The client secret of AEMU's GitHub app, 40 letters and numbers. With it the runner asks GitHub whether a sign-in was really cancelled before giving it up, and cancels the old sign-in on GitHub when it is signed out or signed in again. Without it the runner gives up a sign-in only after GitHub has refused it for 15 minutes |
 | `AEMU_VAULT_KEY` | 64 hex characters used to encrypt the runner's stored secrets; without it the runner makes its own key file in its data folder |
 | `AEMU_PAIR_LIMITS` | Set to `off` to turn the pairing rate limit and address blocking off completely. For testing only; the runner prints a warning when it starts |
 | `AEMU_PAIR_TRIES_PER_MINUTE` | Pairing tries each address gets a minute (default 5). Raise it while testing |
@@ -450,6 +451,7 @@ Six workflows in `.github/workflows` build and test AEMU on GitHub's machines. R
 - Tick **Publish this build as a release** to create a release named after that version, such as `v0.2.0`, with those three files attached.
 - The release gets a change log: what each download is, then every commit since the previous release. Text you type in **Extra text** goes at the top.
 - With the `TAURI_SIGNING_PRIVATE_KEY` secret in place, the release also gets `latest.json`, the signed list that installed copies of AEMU read to find updates. Without the secret the build still works, with a warning, and nobody is offered it as an update.
+- The secret `AEMU_OAUTH_SECRET` must hold the client secret of AEMU's GitHub app. The release builds stop at once without it, because the normal sign-in needs it. On your own computer, set it as an environment variable or put it in `keys/oauth-client-secret.txt`, which git ignores; a build without it can only sign in with a code.
 
 **Linux build** (`release-linux.yml`)
 
@@ -509,7 +511,7 @@ AEMU checks GitHub for a newer release when it opens and every hour while it is 
 
 Updates are signed. The public half of the key is in `src-tauri/tauri.conf.json`; the private half must be the repository secret `TAURI_SIGNING_PRIVATE_KEY`, and must never be committed. If that key is lost, copies already installed cannot be updated and have to be reinstalled by hand, so keep a copy of it somewhere safe. `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is only needed if the key was made with a password.
 
-A build made on your own computer with `npm run build` is version `0.2.1` and has no update files, so it is always offered the newest release.
+A build made on your own computer with `npm run build` is version `0.3.0` and has no update files, so it is always offered the newest release.
 
 ## Console
 

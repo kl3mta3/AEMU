@@ -680,6 +680,8 @@ jobs:
 
       - name: Build the test copy
         shell: bash
+        env:
+          AEMU_OAUTH_SECRET: ${{ secrets.AEMU_OAUTH_SECRET }}
         run: cargo build --manifest-path src-tauri/Cargo.toml
 
       - name: Install the browser that takes the pictures
